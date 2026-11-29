@@ -26,6 +26,7 @@ export class MobileApiError extends Error {
     public status: number,
     message: string,
     public retryAfterMs?: number,
+    public fields: { field: string; message: string }[] = [],
   ) {
     super(message);
   }
@@ -127,6 +128,7 @@ export async function request<T>(
             ? 'The server is temporarily unavailable.'
             : 'The request failed.'),
         Number.isFinite(retryAfterMs) ? retryAfterMs : undefined,
+        Array.isArray(result?.errors) ? result.errors : [],
       );
     }
     return (await response.json()).data as T;

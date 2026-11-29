@@ -2,7 +2,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { captureForegroundLocation } from '../src/foregroundLocation';
 import { elapsedClock } from '../src/attendanceTime';
 import {
+  attendanceCaptureLimits,
+  isExpiredLocationResponse,
+  locationForConfirmation,
+} from '../src/attendanceLocation';
+import {
   loginEmployee,
+  MobileApiError,
   mobileAttendance,
   restoreMobileSession,
   logoutEmployee,
@@ -195,6 +201,37 @@ it('cancels the native request and skips retries when leaving the screen', async
   expect(bridge.cancel).toHaveBeenCalledExactlyOnceWith(bridge.position.mock.calls[0][0]);
   expect(bridge.cached).not.toHaveBeenCalled();
 });
+it('refreshes a captured location before it can expire in transit', async () => {
+  const now = Date.now();
+  const fresh = { ...fallbackFix.coords, capturedAt: new Date(now).toISOString() };
+  const recapture = vi.fn().mockResolvedValue(fresh);
+  await expect(locationForConfirmation(fresh, limits, recapture)).resolves.toBe(fresh);
+  expect(recapture).not.toHaveBeenCalled();
+
+  const aging = { ...fresh, capturedAt: new Date(now - 28_000).toISOString() };
+  await expect(locationForConfirmation(aging, limits, recapture)).resolves.toBe(fresh);
+  expect(recapture).toHaveBeenCalledOnce();
+  expect(attendanceCaptureLimits(limits)).toEqual({ ...limits, maximumAgeSeconds: 27 });
+});
+
+it('recognizes explicit location expiry without retrying other validation errors', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValueOnce(
+      Response.json(
+        {
+          message: 'Location reading expired before verification.',
+          errors: [{ field: 'location.capturedAt', message: 'Expired' }],
+        },
+        { status: 400 },
+      ),
+    ),
+  );
+  await expect(request('/attendance/check-in')).rejects.toSatisfy(isExpiredLocationResponse);
+  expect(isExpiredLocationResponse(new MobileApiError(400, 'Validation failed'))).toBe(false);
+  expect(isExpiredLocationResponse(new MobileApiError(0, 'Connection lost'))).toBe(false);
+});
+
 it('computes an elapsed clock from the server times across midnight', () => {
   expect(elapsedClock('2026-11-24T18:01:00Z', Date.parse('2026-11-25T01:05:07Z'))).toBe('07:04:07');
   expect(elapsedClock('2026-11-24T18:01:00Z', Date.parse('2026-11-24T18:00:00Z'))).toBe('00:00:00');
@@ -208,7 +245,7 @@ it('allows slow API responses and preserves a non-JSON proxy error status', asyn
       vi
         .fn()
         .mockImplementationOnce(async (_url, { signal }) => {
-        await new Promise<void>((resolve) => setTimeout(resolve, 20_000));
+          await new Promise<void>((resolve) => setTimeout(resolve, 20_000));
           if (signal.aborted) throw new Error('Aborted early');
           return Response.json({ data: { ok: true } });
         })
@@ -263,11 +300,13 @@ it('preserves the request key and coordinates on a network retry and submits che
   const reply = (data: unknown) => new Response(JSON.stringify({ data }));
   const fetcher = vi
     .fn()
-    .mockResolvedValueOnce(reply({
-      user: { id: 'id', fullName: 'Employee', employeeCode: 'EMP0001' },
-      accessToken: 'bearer',
-      refreshToken: 'refresh',
-    }))
+    .mockResolvedValueOnce(
+      reply({
+        user: { id: 'id', fullName: 'Employee', employeeCode: 'EMP0001' },
+        accessToken: 'bearer',
+        refreshToken: 'refresh',
+      }),
+    )
     .mockRejectedValueOnce(new TypeError('offline'))
     .mockResolvedValueOnce(reply({ attendance: { status: 'CHECKED_IN' } }))
     .mockResolvedValueOnce(reply({ attendance: { status: 'CHECKED_OUT', workingMinutes: 32 } }));
@@ -277,11 +316,13 @@ it('preserves the request key and coordinates on a network retry and submits che
     idempotencyKey: 'b75d50f4-b642-4aa0-a5e4-71123e32dd42',
     location: { ...fallbackFix.coords, capturedAt: '2026-11-24T10:00:00Z' },
   };
-  await expect(mobileAttendance.submit('check-in', input)).rejects.toThrow('Could not confirm');
-  await expect(mobileAttendance.submit('check-in', input)).resolves.toMatchObject({
+  const checkIn = { ...input, checkInPlace: 'Site' as const };
+  await expect(mobileAttendance.submit('check-in', checkIn)).rejects.toThrow('Could not confirm');
+  await expect(mobileAttendance.submit('check-in', checkIn)).resolves.toMatchObject({
     status: 'CHECKED_IN',
   });
   expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[2][1].body);
+  expect(JSON.parse(fetcher.mock.calls[2][1].body).checkInPlace).toBe('Site');
   await expect(
     mobileAttendance.submit('check-out', {
       ...input,

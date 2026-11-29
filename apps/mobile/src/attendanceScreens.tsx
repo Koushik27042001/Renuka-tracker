@@ -30,7 +30,12 @@ import { MobileVisitSummary } from './MobileVisitSummary';
 import { cacheOfflineShift, readOfflineShift } from './offlineStore';
 import { subscribeApiReachability } from './apiReachability';
 import { uniqueId } from './requestId';
-import { captureForegroundLocation, isFreshLocation } from './foregroundLocation';
+import { captureForegroundLocation } from './foregroundLocation';
+import {
+  attendanceCaptureLimits,
+  locationForConfirmation,
+  isExpiredLocationResponse,
+} from './attendanceLocation';
 import { elapsedClock, formatShiftTime } from './attendanceTime';
 
 export type AttendanceStack = {
@@ -376,57 +381,83 @@ export function ShiftScreen(
   const title = checkout ? 'checkout' : 'check-in';
   useFocusEffect(useCallback(() => () => locationRequest.current?.abort(), []));
 
+  async function readLocation(request: AbortController) {
+    locationRequest.current = request;
+    try {
+      const result = await captureForegroundLocation(attendanceCaptureLimits(limits), undefined, {
+        signal: request.signal,
+        onProgress: setLocationProgress,
+      });
+      if (request.signal.aborted) throw new Error('Location capture stopped.');
+      setFix(result);
+      return result;
+    } finally {
+      locationRequest.current = null;
+      setLocationProgress('');
+    }
+  }
+
   async function capture() {
     if (lock.current || pending) return;
     lock.current = true;
     const request = new AbortController();
-    locationRequest.current = request;
     setBusy(true);
     setFix(undefined);
     setMessage('');
     try {
-      const result = await captureForegroundLocation(limits, undefined, {
-        signal: request.signal,
-        onProgress: setLocationProgress,
-      });
-      if (!request.signal.aborted) setFix(result);
+      await readLocation(request);
     } catch (error) {
       if (!request.signal.aborted)
         setMessage(error instanceof Error ? error.message : 'Could not obtain a location.');
     } finally {
-      locationRequest.current = null;
       lock.current = false;
-      setLocationProgress('');
       setBusy(false);
     }
   }
   async function submit() {
     if (lock.current || !fix || (!checkout && !place)) return;
-    if (!pending && !isFreshLocation(Date.parse(fix.capturedAt), limits.maximumAgeSeconds)) {
-      setFix(undefined);
-      setMessage('This location reading has expired. Retry location before confirming.');
-      return;
-    }
-    const payload: AttendanceSubmission = pending ?? {
-      location: fix,
-      idempotencyKey: uniqueId(),
-      ...(attendanceId ? { attendanceId } : {}),
-      ...(!checkout ? { checkInPlace: place } : {}),
-    };
     lock.current = true;
-    setPending(payload);
     setBusy(true);
     setMessage('');
+    const request = new AbortController();
     try {
-      const saved = await mobileAttendance.submit(checkout ? 'check-out' : 'check-in', payload);
+      const recapture = () => {
+        setFix(undefined);
+        return readLocation(request);
+      };
+      const newSubmission = (location: AttendanceLocation): AttendanceSubmission => ({
+        location,
+        idempotencyKey: uniqueId(),
+        ...(attendanceId ? { attendanceId } : {}),
+        ...(!checkout ? { checkInPlace: place } : {}),
+      });
+      const send = (payload: AttendanceSubmission) => {
+        setPending(payload);
+        return mobileAttendance.submit(checkout ? 'check-out' : 'check-in', payload);
+      };
+      const payload =
+        pending ?? newSubmission(await locationForConfirmation(fix, limits, recapture));
+      if (request.signal.aborted) return;
+      const saved = await send(payload).catch(async (error) => {
+        if (pending || !isExpiredLocationResponse(error)) throw error;
+        setPending(undefined);
+        const fresh = await recapture();
+        return send(newSubmission(fresh));
+      });
       setConfirmed(saved);
       setPending(undefined);
     } catch (error) {
-      if (error instanceof MobileApiError && [400, 409].includes(error.status)) {
+      if (
+        error instanceof MobileApiError &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.status !== 429
+      ) {
         setPending(undefined);
         setFix(undefined);
       }
-      setMessage(error instanceof Error ? error.message : 'Attendance could not be confirmed.');
+      if (!request.signal.aborted)
+        setMessage(error instanceof Error ? error.message : 'Attendance could not be confirmed.');
     } finally {
       lock.current = false;
       setBusy(false);

@@ -90,10 +90,16 @@ export function attendanceService(models: Models, config: Config, clock = () => 
   }
   function validateFix(location: AttendanceLocation, now: Date) {
     const age = now.getTime() - Date.parse(location.capturedAt);
-    if (age > config.ATTENDANCE_MAX_LOCATION_AGE_SECONDS * 1000 || age < -5000)
+    if (age < -5000)
       throw new AppError(
         400,
-        'Location reading is stale or the device clock is out of sync. Capture again.',
+        'Your phone clock is ahead of the server. Enable automatic date and time, then retry.',
+      );
+    if (age > config.ATTENDANCE_MAX_LOCATION_AGE_SECONDS * 1000)
+      throw new AppError(
+        400,
+        'Location reading expired before verification. Enable automatic date and time if this keeps happening.',
+        [{ field: 'location.capturedAt', message: 'Expired' }],
       );
     if (location.accuracy > config.ATTENDANCE_MAX_ACCURACY)
       throw new AppError(400, 'Location accuracy is too low. Move to an open area and retry.');

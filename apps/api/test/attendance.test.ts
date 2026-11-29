@@ -90,9 +90,9 @@ afterAll(async () => {
 });
 
 let shiftId: string;
-let input: ReturnType<typeof payload>;
+let input: ReturnType<typeof payload> & { checkInPlace: 'Site' };
 it('atomically creates one active session and safely replays the same key', async () => {
-  input = payload(new Date(Date.now() - 3000));
+  input = { ...payload(new Date(Date.now() - 3000)), checkInPlace: 'Site' };
   const results = await Promise.all([
     call('post', '/check-in', 'EMP0001').send(input),
     call('post', '/check-in', 'EMP0001').send(input),
@@ -102,6 +102,7 @@ it('atomically creates one active session and safely replays the same key', asyn
   shiftId = results.find((reply) => reply.status === 201)?.body.data.attendance.id;
   const record = await models.attendance.findById(shiftId).lean().orFail();
   expect(record.checkInLocation.coordinates).toEqual([88.36, 22.57]);
+  expect(record.checkInPlace).toBe('Site');
   expect(record.checkInTime.getTime()).toBeGreaterThan(Date.parse(input.location.capturedAt));
   await call('post', '/check-in', 'EMP0001')
     .send({ ...input, location: { ...input.location, latitude: 2 } })
@@ -112,16 +113,18 @@ it('atomically creates one active session and safely replays the same key', asyn
 });
 
 it('validates fresh GPS accuracy, range, identity, and employee account access', async () => {
-  for (const patch of [
-    { latitude: 91 },
-    { accuracy: 101 },
-    { capturedAt: new Date(Date.now() - 31_000).toISOString() },
-  ]) {
+  for (const patch of [{ latitude: 91 }, { accuracy: 101 }]) {
     const requestBody = payload();
     await call('post', '/check-in', 'EMP0002')
       .send({ ...requestBody, location: { ...requestBody.location, ...patch } })
       .expect(400);
   }
+  await call('post', '/check-in', 'EMP0002')
+    .send({ ...payload(new Date(Date.now() - 31_000)), checkInPlace: 'Office' })
+    .expect(400)
+    .expect(({ body }) => {
+      expect(body.errors).toContainEqual({ field: 'location.capturedAt', message: 'Expired' });
+    });
   await call('post', '/check-in', 'EMP0002')
     .send({ ...payload(), employeeId: ids.EMP0001 })
     .expect(400);
