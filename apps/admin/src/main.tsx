@@ -207,7 +207,7 @@ const router = createBrowserRouter([
           </Protected>
         ),
         children: [
-          { index: true, element: <AnalyticsDashboard /> },
+          { index: true, element: <AnalyticsDashboard showBirthdays /> },
           { path: '/employees', element: <EmployeesPage /> },
           { path: '/employees/new', element: <EmployeeForm /> },
           { path: '/employees/:id', element: <EmployeeProfile /> },

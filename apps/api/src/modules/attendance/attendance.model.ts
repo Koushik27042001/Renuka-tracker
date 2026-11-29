@@ -12,6 +12,7 @@ const schema = new Schema(
     employeeId: { type: Schema.Types.ObjectId, required: true, immutable: true },
     attendanceDate: { type: String, required: true, immutable: true },
     timezone: { type: String, required: true, immutable: true },
+    checkInPlace: { type: String, enum: ['Site', 'Office'] as const },
     checkInTime: { type: Date, required: true, immutable: true },
     checkInLocation: { type: point, required: true, immutable: true },
     checkInAccuracy: { type: Number, required: true, immutable: true },

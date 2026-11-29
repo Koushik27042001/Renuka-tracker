@@ -33,6 +33,32 @@ export function csvCell(value: unknown) {
   return '"' + safe.replaceAll('"', '""') + '"';
 }
 
+// The cursor must be sorted by employee ID so only one employee's records are buffered.
+export async function* employeeCsvRows<T extends { employeeId: { toString(): string } }>(
+  records: AsyncIterable<T>,
+  employee: (row: T) => unknown[],
+  details: (row: T) => unknown[],
+) {
+  let id: string | undefined;
+  let columns: unknown[] = [];
+  let values: string[][] = [];
+  const line = () =>
+    [...columns, ...values.map((items) => items.join(' | '))].map(csvCell).join(',') + '\r\n';
+  for await (const row of records) {
+    const employeeId = row.employeeId.toString();
+    if (employeeId !== id) {
+      if (id !== undefined) yield line();
+      id = employeeId;
+      columns = employee(row);
+      values = [];
+    }
+    details(row).forEach((value, index) => {
+      (values[index] ??= []).push(String(value ?? '').replace(/[\r\n]+/g, ' '));
+    });
+  }
+  if (id !== undefined) yield line();
+}
+
 export function employeeRoutes(service: Service, authenticate: RequestHandler) {
   const router = Router();
   router.use(authenticate, authorize('SUPER_ADMIN', 'ADMIN'));
@@ -49,6 +75,10 @@ export function employeeRoutes(service: Service, authenticate: RequestHandler) {
       success(res.status(201), 'Employee created', { employee });
     }),
   );
+  router.get('/birthdays/today', async (req, res) => {
+    const birthdays = await service.birthdaysToday(actor(req));
+    success(res, 'Employee birthdays retrieved', { birthdays });
+  });
   router.get('/stats', async (req, res) =>
     success(res, 'Employee statistics retrieved', await service.stats(actor(req))),
   );
@@ -60,7 +90,7 @@ export function employeeRoutes(service: Service, authenticate: RequestHandler) {
       res.type('text/csv').attachment('employees.csv');
       async function* rows() {
         try {
-          yield '\uFEFFEmployee Code,Full Name,Email,Phone,Department,Designation,Status,Joining Date\r\n';
+          yield '\uFEFFEmployee Code,Full Name,Email,Phone,Department,Designation,Status,Joining Date,Birthday\r\n';
           for await (const row of cursor) {
             yield (
               [
@@ -72,6 +102,7 @@ export function employeeRoutes(service: Service, authenticate: RequestHandler) {
                 row.designation,
                 row.status,
                 row.dateOfJoining?.toISOString().slice(0, 10),
+                row.birthday?.toISOString().slice(0, 10),
               ]
                 .map(csvCell)
                 .join(',') + '\r\n'

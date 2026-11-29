@@ -14,6 +14,7 @@ const fields = [
   { name: 'phone', label: 'Phone number', type: 'tel' },
   { name: 'department', label: 'Department' },
   { name: 'designation', label: 'Designation' },
+  { name: 'birthday', label: 'Birthday', type: 'date' },
   { name: 'dateOfJoining', label: 'Date of joining', type: 'date' },
 ] as const;
 
@@ -31,6 +32,7 @@ export function EmployeeForm({ employee }: { employee?: Employee }) {
       phone: employee?.phone ?? '',
       department: employee?.department ?? (user?.role === 'ADMIN' ? user.department : ''),
       designation: employee?.designation ?? '',
+      birthday: employee?.birthday ?? '',
       dateOfJoining: employee?.dateOfJoining ?? '',
     },
   });
@@ -103,7 +105,9 @@ export function EmployeeForm({ employee }: { employee?: Employee }) {
           {fields.map((field) => (
             <div className="form-field" key={field.name}>
               <label htmlFor={field.name}>{field.label}</label>
-              {field.name === 'dateOfJoining' && <small>Optional</small>}
+              {(field.name === 'dateOfJoining' || field.name === 'birthday') && (
+                <small>Optional</small>
+              )}
               <input
                 id={field.name}
                 type={'type' in field ? field.type : 'text'}

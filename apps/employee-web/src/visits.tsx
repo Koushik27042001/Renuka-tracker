@@ -1,7 +1,7 @@
 ﻿import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Camera, ClipboardPlus, MapPin, ShieldCheck } from 'lucide-react';
-import { visitInput, type CurrentAttendance, type Visit } from '@renuka/shared';
+import { visitDetailsInput, type CurrentAttendance, type Visit } from '@renuka/shared';
 import { api, ApiError, post, visitDetail, visitHistory, visitImage } from './api';
 import { captureFrame, locate } from './device';
 import { enqueue } from './offline';
@@ -9,11 +9,11 @@ import { Alert, Loading, message, Pager, Pill, Resource, Title, useResource } fr
 
 const fields = [
   ['clientName', 'Client or site', 'Example: Eastern Logistics Depot', 120],
-  ['purpose', 'Purpose', 'Example: Quarterly stock inspection', 240],
+  ['purpose', 'Address', 'Street address or site location', 240],
   ['contactName', 'Contact name', 'Full name', 120],
   ['contactPhone', 'Contact phone', 'Phone number', 25],
-  ['remarks', 'Remarks', 'Summarize the visit outcome', 500],
-  ['notes', 'Follow-up notes', 'Add any next steps', 1000],
+  ['remarks', 'Summary', 'Summarize the visit outcome', 500],
+  ['notes', 'Next Action', 'Enter the next step', 1000],
 ] as const;
 
 export function VisitList() {
@@ -86,7 +86,7 @@ export function NewVisit({
     event.preventDefault();
     if (busy || saved || !shift || !active) return;
     const data = new FormData(event.currentTarget);
-    const result = visitInput.safeParse({
+    const result = visitDetailsInput.safeParse({
       ...Object.fromEntries(data),
       visitDate: shift.attendanceDate,
     });
@@ -153,7 +153,7 @@ export function NewVisit({
                   type={name === 'contactPhone' ? 'tel' : 'text'}
                   placeholder={placeholder}
                   maxLength={maxLength}
-                  required={index < 2}
+                  required={index < 4}
                   disabled={saved}
                 />
               )}
@@ -282,7 +282,7 @@ export function VisitDetails() {
               <h2>Visit details</h2>
               <dl className="details">
                 <div>
-                  <dt>Purpose</dt>
+                  <dt>Address</dt>
                   <dd>{visit.purpose}</dd>
                 </div>
                 {visit.contactName && (
@@ -299,13 +299,13 @@ export function VisitDetails() {
                 )}
                 {visit.remarks && (
                   <div>
-                    <dt>Remarks</dt>
+                    <dt>Summary</dt>
                     <dd>{visit.remarks}</dd>
                   </div>
                 )}
                 {visit.notes && (
                   <div>
-                    <dt>Notes</dt>
+                    <dt>Next Action</dt>
                     <dd>{visit.notes}</dd>
                   </div>
                 )}

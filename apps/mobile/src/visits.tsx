@@ -5,6 +5,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Keyboard,
   Linking,
   RefreshControl,
   ScrollView,
@@ -19,7 +20,7 @@ import { captureVisitPhoto, cleanCapture, type Capture } from './cameraEvidence'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  visitInput,
+  visitDetailsInput,
   type Visit,
   type VisitInput,
   type VisitPage,
@@ -102,11 +103,11 @@ export function EvidenceImage({
 }
 const fields = [
   ['clientName', 'Client or place', 'Enter a client or site name', 120, false],
-  ['purpose', 'Visit purpose', 'Example: Stock check or client meeting', 240, true],
-  ['contactName', 'Contact name (optional)', 'Enter the contact’s name', 120, false],
-  ['contactPhone', 'Contact phone (optional)', 'Enter a phone number', 25, false],
-  ['remarks', 'Remarks (optional)', 'Summarize the outcome', 500, true],
-  ['notes', 'Additional notes (optional)', 'Add any follow-up details', 1000, true],
+  ['purpose', 'Address', 'Enter the street address or site location', 240, true],
+  ['contactName', 'Contact name', 'Enter the contact’s name', 120, false],
+  ['contactPhone', 'Contact phone', 'Enter a phone number', 25, false],
+  ['remarks', 'Summary (optional)', 'Summarize the outcome', 500, true],
+  ['notes', 'Next Action (optional)', 'Enter the next step', 1000, true],
 ] as const;
 
 function VisitField({ label, multiline, ...props }: TextInputProps & { label: string }) {
@@ -157,22 +158,24 @@ export function VisitHistory({ navigation }: NativeStackScreenProps<AttendanceSt
       authenticated<VisitPage>('/visits/me?page=' + page + filters, { signal }),
   });
   function apply() {
-    const datesValid = [from, to].every(
+    const [start, end] = [from.trim(), to.trim()];
+    const datesValid = [start, end].every(
       (value) =>
         !value ||
         (/^\d{4}-\d{2}-\d{2}$/.test(value) &&
           Number.isFinite(Date.parse(value)) &&
           new Date(value).toISOString().slice(0, 10) === value),
     );
-    if (!datesValid || (from && to && from > to)) {
+    if (!datesValid || (start && end && start > end)) {
       setError('Use a valid YYYY-MM-DD date range.');
       return;
     }
     setError('');
+    Keyboard.dismiss();
     const parts = [
-      ['search', search.trim()],
-      ['from', from],
-      ['to', to],
+      ['client', search.trim()],
+      ['from', start],
+      ['to', end],
       ['status', status],
     ];
     setFilters(
@@ -201,7 +204,7 @@ export function VisitHistory({ navigation }: NativeStackScreenProps<AttendanceSt
           placeholder="Client or place"
           value={search}
           onChangeText={setSearch}
-          maxLength={80}
+          maxLength={120}
         />
         <VisitField
           label="From date"
@@ -210,16 +213,40 @@ export function VisitHistory({ navigation }: NativeStackScreenProps<AttendanceSt
           onChangeText={setFrom}
         />
         <VisitField label="To date" placeholder="YYYY-MM-DD" value={to} onChangeText={setTo} />
+        <Text style={visitStyles.fieldLabel}>Status</Text>
+        <View style={visitStyles.progress}>
+          <Action
+            title="All"
+            selected={!status}
+            secondary={!!status}
+            onPress={() => setStatus(undefined)}
+          />
+          {(Object.keys(states) as VisitStatus[]).map((option) => (
+            <Action
+              key={option}
+              title={states[option]}
+              selected={status === option}
+              secondary={status !== option}
+              onPress={() => setStatus(option)}
+            />
+          ))}
+        </View>
+        {error && <Problem message={error} />}
+        <Action title="Apply filters" onPress={apply} secondary />
         <Action
-          title={status ? 'Status: ' + states[status] : 'Status: All'}
+          title="Clear filters"
           onPress={() => {
-            const values = Object.keys(states) as VisitStatus[];
-            setStatus(status ? values[values.indexOf(status) + 1] : values[0]);
+            Keyboard.dismiss();
+            setSearch('');
+            setFrom('');
+            setTo('');
+            setStatus(undefined);
+            setError('');
+            setFilters('');
+            setPage(1);
           }}
           secondary
         />
-        {error && <Problem message={error} />}
-        <Action title="Apply filters" onPress={apply} secondary />
       </View>
       {list.error ? (
         <Problem message={list.error.message} retry={() => void list.refetch()} />
@@ -309,12 +336,12 @@ export function VisitDraft({
     }
   }
   async function save() {
-    const validated = visitInput.safeParse({
+    const validated = visitDetailsInput.safeParse({
       ...form,
       visitDate: row?.visitDate ?? shift.data?.attendanceDate,
     });
     if (!validated.success) {
-      setError('Enter a client or place, visit purpose, and a valid optional contact phone.');
+      setError('Enter a client or place, address, contact name, and a valid phone number.');
       return;
     }
     await act(async () => {
@@ -329,7 +356,7 @@ export function VisitDraft({
   }
   async function openVisitPhoto() {
     if (!row || !shift.data) return;
-    const validated = visitInput.safeParse({ ...form, visitDate: row.visitDate });
+    const validated = visitDetailsInput.safeParse({ ...form, visitDate: row.visitDate });
     if (!validated.success) {
       setError('Check the visit details before adding a photo.');
       return;
@@ -346,7 +373,7 @@ export function VisitDraft({
   }
   async function submit() {
     if (!row) return;
-    const validated = visitInput.safeParse({ ...form, visitDate: row.visitDate });
+    const validated = visitDetailsInput.safeParse({ ...form, visitDate: row.visitDate });
     if (!validated.success) {
       setError('Check the visit details before submitting.');
       return;
@@ -675,15 +702,15 @@ export function VisitDetail({ route }: NativeStackScreenProps<AttendanceStack, '
               {row.code} · {row.visitDate}
             </Text>
             <Text style={styles.label}>{states[row.status]}</Text>
-            <Text style={styles.muted}>{row.purpose}</Text>
+            <Text style={styles.muted}>Address {row.purpose}</Text>
             {row.submittedAt && (
               <Text style={styles.muted}>
                 Submitted {new Date(row.submittedAt).toLocaleString()}
               </Text>
             )}
             {row.reason && <Text style={styles.muted}>Review reason: {row.reason}</Text>}
-            {row.remarks && <Text style={styles.muted}>{row.remarks}</Text>}
-            {row.notes && <Text style={styles.muted}>{row.notes}</Text>}
+            {row.remarks && <Text style={styles.muted}>Summary {row.remarks}</Text>}
+            {row.notes && <Text style={styles.muted}>Next Action {row.notes}</Text>}
           </View>
           {row.evidence && (
             <View style={styles.card}>

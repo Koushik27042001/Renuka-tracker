@@ -3,7 +3,7 @@ import multer from 'multer';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
-import { evidenceInput, visitInput } from '@renuka/shared';
+import { evidenceInput, visitDetailsInput } from '@renuka/shared';
 import { AppError } from '../../middleware/errors.js';
 import { authorize } from '../../middleware/authorize.js';
 import { requireAuth } from '../../middleware/authenticate.js';
@@ -13,7 +13,7 @@ import { objectId } from '../users/user.validation.js';
 import { success } from '../auth/auth.controller.js';
 import { auditContext } from '../auth/audit.js';
 import { maxImageBytes } from '../../integrations/evidenceImage.js';
-import { csvCell } from '../employees/employee.routes.js';
+import { employeeCsvRows } from '../employees/employee.routes.js';
 import { draftInput, visitFilters, type VisitActor, type visitService } from './visit.service.js';
 import type { Models } from '../../models/index.js';
 
@@ -133,31 +133,36 @@ export function visitRoutes(
         entityType: 'VISIT',
         action: 'VISITS_EXPORTED',
       });
-      const cursor = models.visits.find(match).sort({ visitDate: -1, _id: -1 }).lean().cursor();
+      const cursor = models.visits
+        .find(match)
+        .sort({ employeeId: 1, visitDate: -1, _id: -1 })
+        .lean()
+        .cursor();
       res.type('text/csv').attachment('field-visits.csv');
       async function* rows() {
         try {
-          yield '\uFEFFVisit ID,Employee ID,Employee,Department,Client,Date,Purpose,Status,Submitted,Reviewed,Evidence\r\n';
-          for await (const row of cursor) {
-            const user = directory.get(row.employeeId.toString());
-            yield (
-              [
-                'VIS-' + row._id.toString().toUpperCase(),
-                user?.employeeCode,
-                user?.fullName,
-                user?.department,
-                row.clientName,
-                row.visitDate,
-                row.purpose,
-                row.status,
-                row.submittedAt?.toISOString(),
-                row.reviewedAt?.toISOString(),
-                row.evidence ? 'Stored' : 'Unavailable',
-              ]
-                .map(csvCell)
-                .join(',') + '\r\n'
-            );
-          }
+          yield '\uFEFFEmployee ID,Employee,Department,Visit ID,Client,Date,Address,Contact Name,Contact Phone,Summary,Next Action,Status,Submitted,Reviewed,Evidence\r\n';
+          yield* employeeCsvRows(
+            cursor,
+            (row) => {
+              const user = directory.get(row.employeeId.toString());
+              return [user?.employeeCode, user?.fullName, user?.department];
+            },
+            (row) => [
+              'VIS-' + row._id.toString().toUpperCase(),
+              row.clientName,
+              row.visitDate,
+              row.purpose,
+              row.contactName,
+              row.contactPhone,
+              row.remarks,
+              row.notes,
+              row.status,
+              row.submittedAt?.toISOString(),
+              row.reviewedAt?.toISOString(),
+              row.evidence ? 'Stored' : 'Unavailable',
+            ],
+          );
         } finally {
           await cursor.close();
         }
@@ -174,7 +179,7 @@ export function visitRoutes(
   routes.patch(
     ['/me/:id', '/:id'],
     employee,
-    validateRequest({ params, body: visitInput }, async ({ params, body }, req, res) =>
+    validateRequest({ params, body: visitDetailsInput }, async ({ params, body }, req, res) =>
       success(res, 'Draft updated', {
         visit: await service.edit(visitActor(req), params.id, body),
       }),

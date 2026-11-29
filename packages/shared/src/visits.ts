@@ -10,10 +10,23 @@ export const visitInput = z.strictObject({
   contactPhone: z
     .string()
     .trim()
-    .regex(/^(?:\+?[0-9 ()-]{7,24})?$/)
+    .max(25)
+    .regex(/^(?:\+?[0-9 ()-]+)?$/)
     .optional(),
   remarks: optional(500),
   notes: optional(1000),
+});
+export const visitDetailsInput = visitInput.extend({
+  contactName: z.string().trim().min(1).max(120),
+  contactPhone: z
+    .string()
+    .trim()
+    .max(25)
+    .regex(/^\+?[0-9 ()-]+$/)
+    .refine(
+      (phone) => phone.replace(/\D/g, '').length >= 7,
+      'Enter a phone number with at least 7 digits.',
+    ),
 });
 export const evidenceInput = z.strictObject({
   location: attendanceLocation,

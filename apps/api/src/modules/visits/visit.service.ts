@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mongo, Types, type QueryFilter } from 'mongoose';
 import { z } from 'zod';
 import {
+  visitDetailsInput,
   visitInput,
   visitStatus,
   evidenceInput,
@@ -212,7 +213,8 @@ export function visitService(
         ...(filters.to ? { $lte: filters.to } : {}),
       };
     const client = filters.client ?? (actor.role === 'EMPLOYEE' ? filters.search : undefined);
-    if (client) match.clientName = new RegExp('^' + escape(client), 'i');
+    if (client)
+      match.clientName = new RegExp((actor.role === 'EMPLOYEE' ? '' : '^') + escape(client), 'i');
     return { match, directory };
   }
   async function findEvidence(actor: VisitActor, id: string, context: AuditContext) {
@@ -251,6 +253,8 @@ export function visitService(
       if (input.visitDate !== businessDate)
         throw new AppError(400, 'Use the business date of the original capture.');
       if (!shift) throw conflict('Check in before creating a visit.');
+      if (!visitDetailsInput.safeParse(input).success)
+        throw new AppError(422, 'Enter a contact name and a valid contact phone.');
       try {
         const row = await visits.create({
           ...input,

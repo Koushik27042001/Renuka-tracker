@@ -28,6 +28,7 @@ const fingerprint = (input: AttendanceSubmission) =>
         input.location.accuracy,
         input.location.capturedAt,
         input.attendanceId?.toLowerCase() ?? null,
+        ...(input.checkInPlace ? [input.checkInPlace] : []),
       ]),
     )
     .digest('hex');
@@ -67,6 +68,7 @@ export function attendanceService(models: Models, config: Config, clock = () => 
       id: row._id.toString(),
       employeeId: row.employeeId.toString(),
       employee,
+      checkInPlace: row.checkInPlace ?? undefined,
       attendanceDate: row.attendanceDate,
       timezone: row.timezone,
       checkInTime: row.checkInTime.toISOString(),
@@ -225,6 +227,7 @@ export function attendanceService(models: Models, config: Config, clock = () => 
           attendanceDate: day(now),
           timezone,
           checkInTime: now,
+          checkInPlace: input.checkInPlace,
           checkInLocation: geo(input.location),
           checkInAccuracy: input.location.accuracy,
           checkInCapturedAt: new Date(input.location.capturedAt),
@@ -400,7 +403,7 @@ export function attendanceService(models: Models, config: Config, clock = () => 
       const order = query.sortOrder === 'asc' ? 1 : -1;
       const cursor = attendance
         .find(filter)
-        .sort({ [query.sortBy]: order, _id: order })
+        .sort({ employeeId: 1, [query.sortBy]: order, _id: order })
         .lean()
         .cursor();
       return (async function* () {

@@ -239,6 +239,7 @@ export function EmployeesPage() {
                     'Designation',
                     'Status',
                     'Joined',
+                    'Birthday',
                     'Actions',
                   ].map((label) => (
                     <th key={label} scope="col">
@@ -265,6 +266,7 @@ export function EmployeesPage() {
                       <StatusBadge status={employee.status} />
                     </td>
                     <td>{employee.dateOfJoining ?? '—'}</td>
+                    <td>{employee.birthday ?? '—'}</td>
                     <td>
                       <div className="row-actions">
                         <Link

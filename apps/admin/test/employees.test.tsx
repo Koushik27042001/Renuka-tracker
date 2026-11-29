@@ -23,6 +23,7 @@ const employee: Employee = {
   revision: 0,
   onboardingPending: false,
   dateOfJoining: '2026-11-24',
+  birthday: '1990-07-15',
   lastLoginAt: null,
   createdAt: '2026-11-24T12:30:00Z',
   updatedAt: '2026-11-24T12:30:00Z',
@@ -101,6 +102,8 @@ it('renders the loading skeleton, table and real summary values with scrollable 
       employee.fullName,
     ),
   ).toBeTruthy();
+  expect(screen.getByRole('columnheader', { name: 'Birthday' })).toBeTruthy();
+  expect(screen.getByRole('cell', { name: employee.birthday! })).toBeTruthy();
   expect(screen.getByText('15 employees')).toBeTruthy();
 });
 

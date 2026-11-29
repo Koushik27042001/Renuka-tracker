@@ -1,5 +1,6 @@
 import type {
   Employee,
+  EmployeeBirthday,
   EmployeeInput,
   EmployeeList,
   EmployeeStats,
@@ -158,6 +159,10 @@ const payload = (method: string, body?: unknown) => ({
   body: body === undefined ? undefined : JSON.stringify(body),
 });
 export const employeeApi = {
+  birthdaysToday: async (signal?: AbortSignal) =>
+    data<{ birthdays: EmployeeBirthday[] }>(
+      await authorized('/employees/birthdays/today', { signal }),
+    ).then(({ birthdays }) => birthdays),
   list: async (filters: Filters, signal?: AbortSignal) =>
     data<EmployeeList>(await authorized('/employees' + query(filters), { signal })),
   stats: async (signal?: AbortSignal) =>

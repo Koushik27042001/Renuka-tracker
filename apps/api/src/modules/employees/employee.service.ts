@@ -1,6 +1,7 @@
 import { mongo, Types } from 'mongoose';
 import type {
   Employee,
+  EmployeeBirthday,
   EmployeeInput,
   employeeProfilePatch,
   employeeStatusInput,
@@ -22,7 +23,7 @@ const notFound = () => new AppError(404, 'Employee not found');
 const invalidLink = () => new AppError(400, 'This setup link is invalid or expired');
 const escapePattern = (value: string) => value.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
 const projection =
-  'employeeCode fullName email phone department designation status dateOfJoining lastLoginAt createdAt updatedAt revision onboardingPending';
+  'employeeCode fullName email phone department designation status dateOfJoining birthday lastLoginAt createdAt updatedAt revision onboardingPending';
 
 function serialize(user: UserData & { _id: Types.ObjectId }): Employee {
   return {
@@ -38,6 +39,7 @@ function serialize(user: UserData & { _id: Types.ObjectId }): Employee {
     revision: user.revision ?? 0,
     onboardingPending: user.onboardingPending === true,
     dateOfJoining: user.dateOfJoining?.toISOString().slice(0, 10) ?? null,
+    birthday: user.birthday?.toISOString().slice(0, 10) ?? null,
     lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
@@ -85,7 +87,12 @@ const statusEvents = {
   SUSPENDED: 'EMPLOYEE_SUSPENDED',
 } as const;
 
-export function employeeService(models: Models, passwords: Passwords) {
+export function employeeService(models: Models, passwords: Passwords, timezone: string) {
+  const birthdayFormat = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    month: '2-digit',
+    day: '2-digit',
+  });
   const { users, sessions } = models;
   const find = async (actor: Actor, id: string) => {
     const employee = await users
@@ -117,11 +124,12 @@ export function employeeService(models: Models, passwords: Passwords) {
     );
   }
   function normalize(input: Partial<EmployeeInput>) {
-    const { phone, dateOfJoining, ...fields } = input;
+    const { phone, dateOfJoining, birthday, ...fields } = input;
     return {
       ...fields,
       ...(phone ? { phone: phone.startsWith('+') ? phone : '+91' + phone } : {}),
       ...(dateOfJoining ? { dateOfJoining: new Date(dateOfJoining) } : {}),
+      ...(birthday ? { birthday: new Date(birthday) } : {}),
     };
   }
   function duplicate(error: unknown, key: string) {
@@ -183,8 +191,8 @@ export function employeeService(models: Models, passwords: Passwords) {
       const before = await find(actor, id);
       const changedFields = Object.keys(input).filter((key) => {
         const field = key as keyof EmployeeInput;
-        if (field === 'dateOfJoining')
-          return (before.dateOfJoining?.toISOString().slice(0, 10) ?? '') !== input.dateOfJoining;
+        if (field === 'dateOfJoining' || field === 'birthday')
+          return (before[field]?.toISOString().slice(0, 10) ?? '') !== input[field];
         if (field === 'phone') return before.phone !== normalize(input).phone;
         return before[field] !== input[field];
       });
@@ -200,6 +208,7 @@ export function employeeService(models: Models, passwords: Passwords) {
               $set: set,
               $unset: {
                 ...(input.dateOfJoining === '' ? { dateOfJoining: 1 } : {}),
+                ...(input.birthday === '' ? { birthday: 1 } : {}),
                 ...(changedFields.includes('email')
                   ? { accountSetupHash: 1, accountSetupExpires: 1 }
                   : {}),
@@ -324,6 +333,31 @@ export function employeeService(models: Models, passwords: Passwords) {
         suspendedEmployees: count('SUSPENDED'),
         departments: departments.sort(),
       };
+    },
+    async birthdaysToday(actor: Actor): Promise<EmployeeBirthday[]> {
+      const parts = birthdayFormat.formatToParts(new Date());
+      const month = parts.find((part) => part.type === 'month')?.value;
+      const day = parts.find((part) => part.type === 'day')?.value;
+      const matches = await users
+        .find({
+          ...scope(actor),
+          birthday: { $type: 'date' },
+          $expr: {
+            $eq: [
+              { $dateToString: { format: '%m-%d', date: '$birthday', timezone: 'UTC' } },
+              month + '-' + day,
+            ],
+          },
+        })
+        .select('fullName employeeCode department')
+        .sort({ fullName: 1, _id: 1 })
+        .lean();
+      return matches.map(({ _id, fullName, employeeCode, department }) => ({
+        id: _id.toString(),
+        fullName,
+        employeeCode,
+        department,
+      }));
     },
     async exportRows(actor: Actor, criteria: EmployeeFilters, context: AuditContext) {
       await audit(actor, context, 'EMPLOYEES_EXPORTED');

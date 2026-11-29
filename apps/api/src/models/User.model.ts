@@ -31,6 +31,7 @@ const userSchema = new Schema(
     passwordHash: { type: String, required: true, select: false, match: /^\$argon2id\$/ },
     status: { type: String, enum: statuses, required: true, default: 'ACTIVE' },
     dateOfJoining: Date,
+    birthday: Date,
     onboardingPending: Boolean,
     accountSetupHash: { type: String, select: false },
     accountSetupExpires: { type: Date, select: false },

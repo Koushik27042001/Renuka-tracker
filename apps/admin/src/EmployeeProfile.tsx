@@ -148,6 +148,7 @@ function Profile({ employee }: { employee: Employee }) {
   const details = [
     ['Email', employee.email],
     ['Phone', employee.phone],
+    ['Birthday', employee.birthday ?? '—'],
     ['Joining date', employee.dateOfJoining ?? '—'],
     ['Last login', dateTime(employee.lastLoginAt)],
     ['Created', dateTime(employee.createdAt)],

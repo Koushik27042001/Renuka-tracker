@@ -496,15 +496,15 @@ export function FieldVisitDetails() {
             <p>
               {row.employee?.fullName} · {row.employee?.employeeCode} · {row.employee?.department}
             </p>
-            <p>{row.purpose}</p>
+            <p>Address {row.purpose}</p>
             {row.contactName && (
               <p>
                 Contact {row.contactName} {row.contactPhone}
               </p>
             )}
             {!row.contactName && row.contactPhone && <p>Contact {row.contactPhone}</p>}
-            {row.remarks && <p>{row.remarks}</p>}
-            {row.notes && <p>{row.notes}</p>}
+            {row.remarks && <p>Summary {row.remarks}</p>}
+            {row.notes && <p>Next Action {row.notes}</p>}
             {row.submittedAt && <p>Submitted {new Date(row.submittedAt).toLocaleString()}</p>}
             {row.reviewedAt && (
               <p>

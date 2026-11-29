@@ -7,9 +7,15 @@ export const attendanceLocation = z.strictObject({
   accuracy: z.number().positive().max(100000),
   capturedAt: z.iso.datetime(),
 });
+export const checkInPlace = z.enum(['Site', 'Office']);
+export type CheckInPlace = z.infer<typeof checkInPlace>;
+
 export const attendanceSubmission = z.strictObject({
   location: attendanceLocation,
   idempotencyKey: z.uuid(),
+});
+export const checkInSubmission = attendanceSubmission.extend({
+  checkInPlace: checkInPlace.optional(),
 });
 export const checkoutSubmission = attendanceSubmission.extend({
   attendanceId: z
@@ -18,7 +24,9 @@ export const checkoutSubmission = attendanceSubmission.extend({
     .optional(),
 });
 export type AttendanceLocation = z.infer<typeof attendanceLocation>;
-export type AttendanceSubmission = z.infer<typeof checkoutSubmission>;
+export type AttendanceSubmission = z.infer<typeof checkoutSubmission> & {
+  checkInPlace?: CheckInPlace;
+};
 export type AttendanceStatus = z.infer<typeof attendanceStatus>;
 export type AttendanceRecord = {
   id: string;
@@ -26,6 +34,7 @@ export type AttendanceRecord = {
   attendanceDate: string;
   timezone: string;
   checkInTime: string;
+  checkInPlace?: CheckInPlace;
   checkOutTime: string | null;
   workingMinutes: number | null;
   status: AttendanceStatus;

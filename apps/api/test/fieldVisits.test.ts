@@ -65,7 +65,9 @@ const metadata = () => ({
 });
 const newVisit = (clientName = '=Test outlet') => ({
   clientName,
-  purpose: 'Inspect product display',
+  purpose: '123 Market Street',
+  contactName: 'Site manager',
+  contactPhone: '+91 9876543210',
   visitDate: date(),
   key: randomUUID(),
 });
@@ -248,6 +250,8 @@ it('reserves an owned draft during attendance and rejects invalid or missing evi
   await call('post', '/attendance/check-in')
     .send({ location: position(), idempotencyKey: randomUUID() })
     .expect(201);
+  const incomplete = { ...newVisit(), contactName: '', contactPhone: '' };
+  await call('post', '/visits').send(incomplete).expect(422);
   const input = newVisit();
   const [first, second] = await Promise.all([
     call('post', '/visits').send(input),
@@ -257,7 +261,13 @@ it('reserves an owned draft during attendance and rejects invalid or missing evi
   expect(second.body.data.visit.id).toBe(first.body.data.visit.id);
   id = first.body.data.visit.id;
   await call('patch', '/visits/me/' + id)
-    .send({ visitDate: date(), clientName: input.clientName, purpose: 'Updated display check' })
+    .send({
+      visitDate: date(),
+      clientName: input.clientName,
+      purpose: '456 Market Street',
+      contactName: input.contactName,
+      contactPhone: input.contactPhone,
+    })
     .expect(200);
   await call('get', '/visits/me/' + id, 'OTHER').expect(404);
   await call('get', '/visits/' + id, 'MANAGER').expect(404);
@@ -310,7 +320,13 @@ it('submits idempotently and records one scoped review without replacing the evi
   expect([a.status, b.status]).toEqual([200, 200]);
   expect(a.body.data.visit.status).toBe('PENDING_REVIEW');
   await call('patch', '/visits/me/' + id)
-    .send({ visitDate: date(), clientName: 'Changed', purpose: 'Changed' })
+    .send({
+      visitDate: date(),
+      clientName: 'Changed',
+      purpose: 'Changed',
+      contactName: 'Site manager',
+      contactPhone: '+91 9876543210',
+    })
     .expect(404);
   await call('post', '/visits/' + id + '/approve', 'WORKER').expect(403);
   await call('get', '/evidence/' + evidenceId + '/view', 'MANAGER').expect(200);

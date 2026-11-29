@@ -3,6 +3,7 @@ import { colors, homeColors } from './theme';
 import {
   ActivityIndicator,
   AppState,
+  Keyboard,
   Linking,
   Platform,
   Pressable,
@@ -20,6 +21,7 @@ import type {
   AttendanceLocation,
   AttendanceRecord,
   AttendanceSubmission,
+  CheckInPlace,
   CurrentAttendance,
 } from '@renuka/shared';
 import { MobileApiError, mobileAttendance } from './api';
@@ -52,17 +54,19 @@ export function Action({
   disabled,
   secondary,
   variant,
+  selected,
 }: {
   title: string;
   onPress: () => void;
   disabled?: boolean;
   secondary?: boolean;
   variant?: 'attendance' | 'home';
+  selected?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled: !!disabled }}
+      accessibilityState={{ disabled: !!disabled, selected }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
@@ -363,6 +367,7 @@ export function ShiftScreen(
   const lock = useRef(false);
   const locationRequest = useRef<AbortController>(null);
   const [fix, setFix] = useState<AttendanceLocation>();
+  const [place, setPlace] = useState<CheckInPlace>();
   const [pending, setPending] = useState<AttendanceSubmission>();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -396,7 +401,7 @@ export function ShiftScreen(
     }
   }
   async function submit() {
-    if (lock.current || !fix) return;
+    if (lock.current || !fix || (!checkout && !place)) return;
     if (!pending && !isFreshLocation(Date.parse(fix.capturedAt), limits.maximumAgeSeconds)) {
       setFix(undefined);
       setMessage('This location reading has expired. Retry location before confirming.');
@@ -406,6 +411,7 @@ export function ShiftScreen(
       location: fix,
       idempotencyKey: uniqueId(),
       ...(attendanceId ? { attendanceId } : {}),
+      ...(!checkout ? { checkInPlace: place } : {}),
     };
     lock.current = true;
     setPending(payload);
@@ -446,6 +452,23 @@ export function ShiftScreen(
       ) : (
         <View style={styles.card}>
           <Text style={styles.muted}>Your current location is attached to this {title}.</Text>
+          {!checkout && (
+            <>
+              <Text style={styles.label}>Check-in location</Text>
+              <View style={styles.row}>
+                {(['Site', 'Office'] as const).map((option) => (
+                  <Action
+                    key={option}
+                    title={option}
+                    selected={place === option}
+                    secondary={place !== option}
+                    disabled={!!pending || busy}
+                    onPress={() => setPlace(option)}
+                  />
+                ))}
+              </View>
+            </>
+          )}
           {fix && (
             <View>
               <Text style={styles.label}>
@@ -486,7 +509,7 @@ export function ShiftScreen(
               title={pending ? 'Retry submission' : 'Confirm ' + title}
               variant="attendance"
               onPress={() => void submit()}
-              disabled={busy}
+              disabled={busy || (!checkout && !place)}
             />
           )}
           {!fix && /permission|precise|Location Services/i.test(message) && (
@@ -526,17 +549,22 @@ export function AttendanceHistory({
       (/^\d{4}-\d{2}-\d{2}$/.test(value) &&
         Number.isFinite(Date.parse(value)) &&
         new Date(value).toISOString().slice(0, 10) === value);
-    if (!valid(from) || !valid(to) || (!!from && !!to && from > to)) {
+    const [start, end] = [from.trim(), to.trim()];
+    if (!valid(start) || !valid(end) || (start && end && start > end)) {
       setFilterError('Enter a valid date range in YYYY-MM-DD format.');
       return;
     }
     setFilterError('');
-    setRange({ from, to });
+    Keyboard.dismiss();
+    setRange({ from: start, to: end });
     setPage(1);
   }
   return (
     <ScrollView
       contentContainerStyle={styles.page}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      automaticallyAdjustKeyboardInsets
       refreshControl={
         <RefreshControl
           refreshing={history.isRefetching}
@@ -546,22 +574,38 @@ export function AttendanceHistory({
     >
       <View style={styles.card}>
         <Text style={styles.label}>Date range</Text>
+        <Text style={styles.muted}>From date</Text>
         <TextInput
           accessibilityLabel="From date"
-          placeholder="From YYYY-MM-DD"
+          placeholder="YYYY-MM-DD"
+          placeholderTextColor={colors.muted}
           style={styles.input}
           value={from}
           onChangeText={setFrom}
         />
+        <Text style={styles.muted}>To date</Text>
         <TextInput
           accessibilityLabel="To date"
-          placeholder="To YYYY-MM-DD"
+          placeholder="YYYY-MM-DD"
+          placeholderTextColor={colors.muted}
           style={styles.input}
           value={to}
           onChangeText={setTo}
         />
         {filterError && <Problem message={filterError} />}
         <Action title="Apply dates" onPress={filter} secondary />
+        <Action
+          title="Clear dates"
+          onPress={() => {
+            Keyboard.dismiss();
+            setFrom('');
+            setTo('');
+            setRange({ from: '', to: '' });
+            setFilterError('');
+            setPage(1);
+          }}
+          secondary
+        />
       </View>
       {history.isPending ? (
         <ActivityIndicator accessibilityLabel="Loading history" />
@@ -580,6 +624,7 @@ export function AttendanceHistory({
             </Text>
             <Text style={styles.muted}>
               Check-in {formatShiftTime(row.checkInTime, row.timezone)}
+              {row.checkInPlace ? ' · ' + row.checkInPlace : ''}
             </Text>
             <Text style={styles.muted}>
               Checkout {formatShiftTime(row.checkOutTime, row.timezone)}
@@ -652,6 +697,7 @@ export function AttendanceDetails({ route }: NativeStackScreenProps<AttendanceSt
               <Text style={styles.muted}>Record {row.id}</Text>
               <Text style={styles.muted}>
                 Check-in {formatShiftTime(row.checkInTime, row.timezone)}
+                {row.checkInPlace ? ' · ' + row.checkInPlace : ''}
               </Text>
               <Text style={styles.muted}>
                 Checkout {formatShiftTime(row.checkOutTime, row.timezone)}

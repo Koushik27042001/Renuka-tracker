@@ -21,6 +21,7 @@ import { analyticsApi, fieldApi, type FieldFilters } from './field.api';
 import { EvidenceMap } from './EvidenceMap';
 import { FieldFiltersBar, Pages } from './FieldVisitsPage';
 import { LoadError } from './EmployeesPage';
+import { employeeApi } from './api';
 
 const palette = ['#176b63', '#9e3a50', '#a25d17'];
 function Chart({
@@ -49,7 +50,40 @@ function valid(filters: FieldFilters) {
   const { from, to } = filters;
   return !(from && to && (from > to || Date.parse(to) - Date.parse(from) > 365 * 86400_000));
 }
-export function AnalyticsDashboard() {
+function BirthdayNotifications() {
+  const birthdays = useQuery({
+    queryKey: ['employees', 'birthdays', 'today'],
+    queryFn: ({ signal }) => employeeApi.birthdaysToday(signal),
+    refetchInterval: 60_000,
+  });
+
+  return (
+    <section className="panel profile-panel" aria-labelledby="birthday-notifications">
+      <h2 id="birthday-notifications">Employee birthdays today</h2>
+      {birthdays.error ? (
+        <LoadError error={birthdays.error} retry={() => void birthdays.refetch()} />
+      ) : (
+        <div aria-live="polite">
+          {birthdays.isPending ? (
+            <p>Checking today’s birthdays…</p>
+          ) : birthdays.data.length ? (
+            <ul>
+              {birthdays.data.map((employee) => (
+                <li key={employee.id}>
+                  <Link to={'/employees/' + employee.id}>{employee.fullName}</Link>
+                  {' · ' + employee.employeeCode + ' · ' + employee.department}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>No employee birthdays today.</p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+export function AnalyticsDashboard({ showBirthdays = false }: { showBirthdays?: boolean }) {
   const [filters, setFilters] = useState<FieldFilters>({ interval: 'day' });
   const [page, setPage] = useState(1);
   const enabled = valid(filters);
@@ -137,6 +171,7 @@ export function AnalyticsDashboard() {
           Recorded locations
         </Link>
       </header>
+      {showBirthdays && <BirthdayNotifications />}
       <div className="row-actions field-nav">
         <Link className="secondary" to={reportLink('/attendance')}>
           Attendance records

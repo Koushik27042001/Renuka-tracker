@@ -210,10 +210,18 @@ it('counts incomplete shifts, keeps scope consistent and exports safe CSV', asyn
   const other = await models.attendance.findOne({ employeeId: ids.EMP0002 }).lean().orFail();
   await call('get', '/' + other._id, 'MANAGER').expect(404);
   await call('get', '/' + other._id, 'ROOTADMIN').expect(200);
+  await attendanceService(models, config, () => before).checkIn(
+    ids.EMP0001,
+    { ...payload(before), checkInPlace: 'Office' },
+    { requestId: 'export-second-shift' },
+  );
   const result = await call('get', '/export?search=EMP0001', 'MANAGER')
     .expect(200)
     .expect('Content-Disposition', /attendance.csv/);
   expect(result.text).toContain("'=Ravi Worker");
+  expect(result.text.trimEnd().split('\r\n')).toHaveLength(2);
+  expect(result.text).toContain('Office');
+  expect(result.text).toContain('CHECKED_OUT | INCOMPLETE');
   expect(result.text).not.toContain('22.57');
   expect(await models.auditLogs.exists({ action: 'ATTENDANCE_EXPORTED' })).toBeTruthy();
   expect(await models.auditLogs.exists({ action: 'ATTENDANCE_DUPLICATE' })).toBeTruthy();

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Image, ScrollView, Text, TextInput, View } from 'react-native';
 import { subscribeApiReachability } from './apiReachability';
 import type { CurrentAttendance, Visit } from '@renuka/shared';
-import { visitInput } from '@renuka/shared';
+import { visitDetailsInput } from '@renuka/shared';
 import { Action, Problem, styles } from './attendanceScreens';
 import { authenticated, mobileAttendance } from './api';
 import { captureVisitPhoto, cleanCapture } from './cameraEvidence';
@@ -19,6 +19,7 @@ import {
 import { syncOfflineDrafts } from './offlineSync';
 import { EvidenceImage } from './visits';
 import { notifyOfflineQueueChanged, onOfflineQueueChanged } from './offlineQueueEvents';
+import { colors } from './theme';
 import { uniqueId } from './requestId';
 
 let syncFlight: Promise<void> | undefined;
@@ -92,7 +93,14 @@ export function OfflineQueue({
   const [drafts, setDrafts] = useState<OfflineDraft[]>([]);
   const [online, setOnline] = useState(false);
   const [shift, setShift] = useState<CurrentAttendance>();
-  const [form, setForm] = useState({ clientName: '', purpose: '', description: '' });
+  const [form, setForm] = useState({
+    clientName: '',
+    purpose: '',
+    contactName: '',
+    contactPhone: '',
+    remarks: '',
+    notes: '',
+  });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
 
@@ -169,13 +177,12 @@ export function OfflineQueue({
       );
       return [fields.year, fields.month, fields.day].join('-');
     };
-    const parsed = visitInput.safeParse({
-      clientName: form.clientName.trim(),
-      purpose: form.purpose,
-      notes: form.description,
+    const parsed = visitDetailsInput.safeParse({
+      ...form,
       visitDate: day(new Date()),
     });
-    if (!parsed.success) throw new Error('Enter a client or place and a valid visit purpose.');
+    if (!parsed.success)
+      throw new Error('Enter a client or place, address, contact name, and a valid phone number.');
     const signal = lifetime.current.signal;
     const photo = await captureVisitPhoto(shift.limits, () => !signal.aborted, signal);
     if (!photo) return;
@@ -194,7 +201,14 @@ export function OfflineQueue({
         },
         photo.uri,
       );
-      setForm({ clientName: '', purpose: '', description: '' });
+      setForm({
+        clientName: '',
+        purpose: '',
+        contactName: '',
+        contactPhone: '',
+        remarks: '',
+        notes: '',
+      });
     } finally {
       cleanCapture(photo.uri);
     }
@@ -269,23 +283,35 @@ export function OfflineQueue({
       {enableCapture && (
         <View style={styles.card}>
           <Text style={styles.label}>Save a field visit</Text>
-          {(['clientName', 'purpose', 'description'] as const).map((field, index) => {
-            const label = ['Client or place', 'Purpose', 'Description'][index];
+          {(
+            [
+              ['clientName', 'Client or place', 120],
+              ['purpose', 'Address', 240],
+              ['contactName', 'Contact name', 120],
+              ['contactPhone', 'Contact phone', 25],
+              ['remarks', 'Summary (optional)', 500],
+              ['notes', 'Next Action (optional)', 1000],
+            ] as const
+          ).map(([field, label, maxLength]) => {
             return (
-              <TextInput
-                key={field}
-                style={styles.input}
-                placeholder={label}
-                accessibilityLabel={label}
-                value={form[field]}
-                maxLength={field === 'description' ? 500 : 120}
-                onChangeText={(value) => setForm((previous) => ({ ...previous, [field]: value }))}
-              />
+              <View key={field}>
+                <Text style={styles.muted}>{label}</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder={label}
+                  accessibilityLabel={label}
+                  value={form[field]}
+                  maxLength={maxLength}
+                  placeholderTextColor={colors.muted}
+                  keyboardType={field === 'contactPhone' ? 'phone-pad' : 'default'}
+                  onChangeText={(value) => setForm((previous) => ({ ...previous, [field]: value }))}
+                />
+              </View>
             );
           })}
           <Action
             title="Capture and save on device"
-            disabled={busy || !form.clientName.trim() || !form.purpose.trim()}
+            disabled={busy}
             onPress={() => void act(capture)}
           />
         </View>

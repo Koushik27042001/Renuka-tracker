@@ -939,6 +939,17 @@
                     "minLength": 1,
                     "maxLength": 120
                   },
+                  "birthday": {
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      {
+                        "const": ""
+                      }
+                    ]
+                  },
                   "dateOfJoining": {
                     "oneOf": [
                       {
@@ -1012,6 +1023,51 @@
           "503": {
             "$ref": "#/components/responses/503"
           }
+        }
+      }
+    },
+    "/api/v1/employees/birthdays/today": {
+      "get": {
+        "tags": ["Employees"],
+        "summary": "List employee birthdays for the current business date",
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Birthday notifications within the administrator's employee scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "message", "data"],
+                  "properties": {
+                    "success": { "const": true },
+                    "message": { "type": "string" },
+                    "data": {
+                      "type": "object",
+                      "required": ["birthdays"],
+                      "properties": {
+                        "birthdays": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": ["id", "fullName", "employeeCode", "department"],
+                            "properties": {
+                              "id": { "type": "string" },
+                              "fullName": { "type": "string" },
+                              "employeeCode": { "type": "string" },
+                              "department": { "type": "string" }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Administrator access required." }
         }
       }
     },
@@ -1328,6 +1384,17 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 120
+                  },
+                  "birthday": {
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      {
+                        "const": ""
+                      }
+                    ]
                   },
                   "dateOfJoining": {
                     "oneOf": [
@@ -1799,6 +1866,10 @@
                 "properties": {
                   "location": {
                     "$ref": "#/components/schemas/AttendanceLocation"
+                  },
+                  "checkInPlace": {
+                    "type": "string",
+                    "enum": ["Site", "Office"]
                   },
                   "idempotencyKey": {
                     "type": "string",
@@ -2920,6 +2991,7 @@
                     "maxLength": 120
                   },
                   "purpose": {
+                    "description": "Street address or site location.",
                     "type": "string",
                     "maxLength": 240
                   },
@@ -2929,13 +3001,15 @@
                   },
                   "contactPhone": {
                     "type": "string",
-                    "maxLength": 24
+                    "maxLength": 25
                   },
                   "remarks": {
+                    "description": "Visit summary.",
                     "type": "string",
                     "maxLength": 500
                   },
                   "notes": {
+                    "description": "Next Action for the visit.",
                     "type": "string",
                     "maxLength": 1000
                   },
@@ -2959,7 +3033,14 @@
                     }
                   }
                 },
-                "required": ["visitDate", "clientName", "purpose", "key"],
+                "required": [
+                  "visitDate",
+                  "clientName",
+                  "purpose",
+                  "contactName",
+                  "contactPhone",
+                  "key"
+                ],
                 "additionalProperties": false
               }
             }
@@ -3328,6 +3409,7 @@
                     "maxLength": 120
                   },
                   "purpose": {
+                    "description": "Street address or site location.",
                     "type": "string",
                     "maxLength": 240
                   },
@@ -3337,18 +3419,20 @@
                   },
                   "contactPhone": {
                     "type": "string",
-                    "maxLength": 24
+                    "maxLength": 25
                   },
                   "remarks": {
+                    "description": "Visit summary.",
                     "type": "string",
                     "maxLength": 500
                   },
                   "notes": {
+                    "description": "Next Action for the visit.",
                     "type": "string",
                     "maxLength": 1000
                   }
                 },
-                "required": ["visitDate", "clientName", "purpose"],
+                "required": ["visitDate", "clientName", "purpose", "contactName", "contactPhone"],
                 "additionalProperties": false
               }
             }
@@ -3728,6 +3812,7 @@
                     "maxLength": 120
                   },
                   "purpose": {
+                    "description": "Street address or site location.",
                     "type": "string",
                     "maxLength": 240
                   },
@@ -3737,18 +3822,20 @@
                   },
                   "contactPhone": {
                     "type": "string",
-                    "maxLength": 24
+                    "maxLength": 25
                   },
                   "remarks": {
+                    "description": "Visit summary.",
                     "type": "string",
                     "maxLength": 500
                   },
                   "notes": {
+                    "description": "Next Action for the visit.",
                     "type": "string",
                     "maxLength": 1000
                   }
                 },
-                "required": ["visitDate", "clientName", "purpose"],
+                "required": ["visitDate", "clientName", "purpose", "contactName", "contactPhone"],
                 "additionalProperties": false
               }
             }
@@ -6919,6 +7006,10 @@
             "minLength": 1,
             "maxLength": 120
           },
+          "birthday": {
+            "type": ["string", "null"],
+            "format": "date"
+          },
           "dateOfJoining": {
             "anyOf": [
               {
@@ -7048,6 +7139,10 @@
           },
           "timezone": {
             "type": "string"
+          },
+          "checkInPlace": {
+            "type": "string",
+            "enum": ["Site", "Office"]
           },
           "checkInTime": {
             "type": "string",

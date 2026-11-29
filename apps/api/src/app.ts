@@ -133,7 +133,7 @@ export function createApp(dependencies: {
     express.urlencoded({ extended: false, limit: '8kb', parameterLimit: 20, inflate: false }),
   );
   app.use(cookieParser());
-  const employees = employeeService(models, passwords);
+  const employees = employeeService(models, passwords, config.BUSINESS_TIMEZONE);
   app.post('/api/v1/auth/account-setup', ...employeeAccountSetup(employees));
   app.use('/api/v1/attendance', attendanceRoutes(attendanceService(models, config), authenticated));
   const visits = visitService(

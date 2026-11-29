@@ -261,7 +261,10 @@ export function AttendancePage() {
                     <td>{row.employee?.fullName}</td>
                     <td>{row.employee?.department}</td>
                     <td>{row.attendanceDate}</td>
-                    <td>{time(row.checkInTime, row.timezone)}</td>
+                    <td>
+                      {time(row.checkInTime, row.timezone)}
+                      {row.checkInPlace ? ' · ' + row.checkInPlace : ''}
+                    </td>
                     <td>{time(row.checkOutTime, row.timezone)}</td>
                     <td>{duration(row.workingMinutes)}</td>
                     <td>{badge(row.status)}</td>

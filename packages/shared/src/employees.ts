@@ -17,6 +17,7 @@ export const employeeFields = {
   department: label,
   designation: label,
   dateOfJoining: joiningDate.optional(),
+  birthday: joiningDate.optional(),
 };
 export const employeeProfileInput = z.strictObject(employeeFields);
 export const employeeProfilePatch = z
@@ -38,7 +39,7 @@ export const employeeStatusInput = z
 
 export type EmployeeStatus = z.infer<typeof employeeStatus>;
 export type EmployeeInput = z.input<typeof employeeProfileInput>;
-export type Employee = Omit<EmployeeInput, 'dateOfJoining'> & {
+export type Employee = Omit<EmployeeInput, 'dateOfJoining' | 'birthday'> & {
   id: string;
   employeeCode: string;
   role: 'EMPLOYEE';
@@ -46,10 +47,13 @@ export type Employee = Omit<EmployeeInput, 'dateOfJoining'> & {
   revision: number;
   onboardingPending: boolean;
   dateOfJoining: string | null;
+  birthday?: string | null;
   lastLoginAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
+
+export type EmployeeBirthday = Pick<Employee, 'id' | 'fullName' | 'employeeCode' | 'department'>;
 
 export type EmployeeStats = {
   totalEmployees: number;

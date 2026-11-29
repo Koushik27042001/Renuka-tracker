@@ -1,7 +1,7 @@
 import { Router, type Request, type RequestHandler } from 'express';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { attendanceSubmission, checkoutSubmission } from '@renuka/shared';
+import { checkInSubmission, checkoutSubmission } from '@renuka/shared';
 import { requireAuth } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { AppError } from '../../middleware/errors.js';
@@ -9,7 +9,7 @@ import { limiter } from '../../middleware/rateLimiter.js';
 import { validateRequest } from '../../middleware/validateRequest.js';
 import { success } from '../auth/auth.controller.js';
 import { auditContext } from '../auth/audit.js';
-import { csvCell } from '../employees/employee.routes.js';
+import { employeeCsvRows } from '../employees/employee.routes.js';
 import {
   attendanceExport,
   attendanceId,
@@ -38,7 +38,7 @@ export function attendanceRoutes(
     '/check-in',
     employee,
     submissionLimit,
-    validateRequest({ body: attendanceSubmission }, async ({ body }, req, res) => {
+    validateRequest({ body: checkInSubmission }, async ({ body }, req, res) => {
       const result = await service.checkIn(requireAuth(req).sub, body, auditContext(req));
       success(res.status(result.replayed ? 200 : 201), 'Check-in confirmed', result);
     }),
@@ -85,23 +85,19 @@ export function attendanceRoutes(
       const rows = await service.exportRows(actor(req), query, auditContext(req));
       res.type('text/csv').attachment('attendance.csv');
       async function* csv() {
-        yield '\uFEFFEmployee Code,Employee Name,Department,Attendance Date,Check-in Time,Checkout Time,Working Minutes,Status\r\n';
-        for await (const row of rows) {
-          yield (
-            [
-              row.employee?.employeeCode,
-              row.employee?.fullName,
-              row.employee?.department,
-              row.attendanceDate,
-              row.checkInTime,
-              row.checkOutTime,
-              row.workingMinutes,
-              row.status,
-            ]
-              .map(csvCell)
-              .join(',') + '\r\n'
-          );
-        }
+        yield '\uFEFFEmployee Code,Employee Name,Department,Attendance Date,Check-in Time,Check-in Location,Checkout Time,Working Minutes,Status\r\n';
+        yield* employeeCsvRows(
+          rows,
+          (row) => [row.employee?.employeeCode, row.employee?.fullName, row.employee?.department],
+          (row) => [
+            row.attendanceDate,
+            row.checkInTime,
+            row.checkInPlace,
+            row.checkOutTime,
+            row.workingMinutes,
+            row.status,
+          ],
+        );
       }
       await pipeline(Readable.from(csv()), res);
     }),

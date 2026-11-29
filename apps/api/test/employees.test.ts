@@ -32,6 +32,7 @@ const sample = {
   department: 'Operations',
   designation: 'Associate',
   dateOfJoining: '2026-11-24',
+  birthday: '1990-07-15',
 };
 const agent = () => request(app);
 const admin = (method: 'get' | 'post' | 'patch', path = '', token = superToken) =>
@@ -58,6 +59,7 @@ beforeAll(async () => {
     MONGODB_URI: server.getUri('renuka_employees_test'),
     LOG_LEVEL: 'silent',
     LOGIN_RATE_LIMIT: '100',
+    BUSINESS_TIMEZONE: 'Asia/Kolkata',
   });
   const logger = createLogger(config);
   const opened = openDatabase(config, logger);
@@ -117,6 +119,7 @@ it('creates employees with concurrency-safe codes and validates identities', asy
     email: sample.email,
     phone: '+919876543210',
     dateOfJoining: '2026-11-24',
+    birthday: sample.birthday,
     status: 'INACTIVE',
     onboardingPending: true,
   });
@@ -129,6 +132,38 @@ it('creates employees with concurrency-safe codes and validates identities', asy
   await admin('post')
     .send({ ...sample, role: 'ADMIN' })
     .expect(400);
+});
+
+it('returns today’s birthdays by business date and administrative scope', async () => {
+  const businessDate = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const birthday = new Date('2000' + businessDate.slice(4));
+  await models.users.updateMany({ _id: { $in: [firstId, otherId] } }, { $set: { birthday } });
+  try {
+    const scoped = await admin('get', '/birthdays/today', adminToken).expect(200);
+    expect(scoped.body.data.birthdays).toEqual([
+      {
+        id: firstId,
+        fullName: sample.fullName,
+        employeeCode: expect.stringMatching(/^EMP/),
+        department: sample.department,
+      },
+    ]);
+    const all = await admin('get', '/birthdays/today').expect(200);
+    expect(all.body.data.birthdays.map((employee: { id: string }) => employee.id)).toEqual(
+      expect.arrayContaining([firstId, otherId]),
+    );
+    await agent().get(base + '/birthdays/today').expect(401);
+  } finally {
+    await models.users.updateMany(
+      { _id: { $in: [firstId, otherId] } },
+      { $set: { birthday: new Date(sample.birthday) } },
+    );
+  }
 });
 
 it('paginates, searches case-insensitively, filters, and scopes administrative access', async () => {

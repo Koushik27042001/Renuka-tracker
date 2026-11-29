@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   WifiOff,
 } from 'lucide-react';
-import type { AttendanceSubmission, CurrentAttendance, Visit } from '@renuka/shared';
+import type { AttendanceSubmission, CheckInPlace, CurrentAttendance, Visit } from '@renuka/shared';
 import { api, ApiError, attendanceHistory, post, visitHistory, type Employee } from './api';
 import { locate } from './device';
 import type { QueuedDraft } from './offline';
@@ -225,12 +225,14 @@ export function Attendance({
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
   const [notice, setNotice] = useState('');
+  const [place, setPlace] = useState<CheckInPlace | ''>('');
   const pending = useRef<{ path: string; body: AttendanceSubmission } | undefined>(undefined);
   const lock = useRef(false);
   const [lifecycle] = useState(() => new AbortController());
   useEffect(() => () => lifecycle.abort(), [lifecycle]);
   async function submit() {
     if (lock.current || !shift) return;
+    if (!pending.current && shift.attendance?.status !== 'CHECKED_IN' && !place) return;
     lock.current = true;
     setProblem('');
     setNotice('');
@@ -244,7 +246,9 @@ export function Attendance({
           body: {
             location,
             idempotencyKey: crypto.randomUUID(),
-            ...(active && { attendanceId: shift.attendance!.id }),
+            ...(active
+              ? { attendanceId: shift.attendance!.id }
+              : { checkInPlace: place || undefined }),
           },
         };
       }
@@ -309,16 +313,33 @@ export function Attendance({
             </div>
             <div>
               <dt>Check-in</dt>
-              <dd>{formatTime(shift.attendance?.checkInTime, shift.timezone)}</dd>
+              <dd>
+                {formatTime(shift.attendance?.checkInTime, shift.timezone)}
+                {shift.attendance?.checkInPlace ? ' · ' + shift.attendance.checkInPlace : ''}
+              </dd>
             </div>
             <div>
               <dt>Check-out</dt>
               <dd>{formatTime(shift.attendance?.checkOutTime, shift.timezone)}</dd>
             </div>
           </dl>
+          {!shift.attendance && (
+            <label>
+              Check-in location
+              <select
+                value={place}
+                disabled={!!busy || !!pending.current}
+                onChange={(event) => setPlace(event.target.value as CheckInPlace | '')}
+              >
+                <option value="">Choose Site or Office</option>
+                <option value="Site">Site</option>
+                <option value="Office">Office</option>
+              </select>
+            </label>
+          )}
           <button
             className="button primary"
-            disabled={!!busy || (!!shift.attendance && !checkedIn && !pending.current)}
+            disabled={!!busy || (!pending.current && !checkedIn && (!!shift.attendance || !place))}
             onClick={() => void submit()}
           >
             <MapPin size={18} />
