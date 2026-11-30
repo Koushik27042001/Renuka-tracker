@@ -28,6 +28,10 @@ export type AttendanceSubmission = z.infer<typeof checkoutSubmission> & {
   checkInPlace?: CheckInPlace;
 };
 export type AttendanceStatus = z.infer<typeof attendanceStatus>;
+export type RecordedAttendanceLocation = AttendanceLocation & {
+  address?: string;
+  attribution?: string;
+};
 export type AttendanceRecord = {
   id: string;
   employeeId: string;
@@ -39,8 +43,8 @@ export type AttendanceRecord = {
   workingMinutes: number | null;
   status: AttendanceStatus;
   employee?: { employeeCode: string; fullName: string; department: string };
-  checkInLocation?: AttendanceLocation;
-  checkOutLocation?: AttendanceLocation;
+  checkInLocation?: RecordedAttendanceLocation;
+  checkOutLocation?: RecordedAttendanceLocation;
 };
 export type AttendancePage = {
   records: AttendanceRecord[];

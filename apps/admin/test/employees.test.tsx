@@ -7,7 +7,8 @@ import type { Employee } from '@renuka/shared';
 import { EmployeesPage } from '../src/EmployeesPage';
 import { EmployeeForm, EditEmployee } from '../src/EmployeeForm';
 import { EmployeeProfile } from '../src/EmployeeProfile';
-import { employeeApi, ApiError } from '../src/api';
+import { HolidayCalendar } from '../src/HolidayCalendar';
+import { holidayApi, employeeApi, ApiError } from '../src/api';
 import { Protected, SessionProvider } from '../src/session';
 
 const employee: Employee = {
@@ -105,6 +106,24 @@ it('renders the loading skeleton, table and real summary values with scrollable 
   expect(screen.getByRole('columnheader', { name: 'Birthday' })).toBeTruthy();
   expect(screen.getByRole('cell', { name: employee.birthday! })).toBeTruthy();
   expect(screen.getByText('15 employees')).toBeTruthy();
+});
+
+it('adds a holiday and displays it in the selected month', async () => {
+  const holiday = { date: '2026-12-25', name: 'Christmas' };
+  vi.spyOn(holidayApi, 'list').mockImplementation(async (month) =>
+    month === '2026-12' ? [holiday] : [],
+  );
+  const save = vi.spyOn(holidayApi, 'create').mockResolvedValue({ holiday });
+  render(
+    <QueryClientProvider client={makeClient()}>
+      <HolidayCalendar />
+    </QueryClientProvider>,
+  );
+  fireEvent.change(screen.getByLabelText('Holiday date'), { target: { value: holiday.date } });
+  fireEvent.change(screen.getByLabelText('Holiday name'), { target: { value: holiday.name } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add holiday' }));
+  await waitFor(() => expect(save.mock.calls[0]?.[0]).toEqual(holiday));
+  expect(await screen.findByRole('button', { name: '2026-12-25, Christmas' })).toBeTruthy();
 });
 
 it('searches, filters, paginates, and exports the current filters', async () => {

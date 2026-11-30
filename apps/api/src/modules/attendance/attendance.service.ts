@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import { mongo, Types, type QueryFilter } from 'mongoose';
-import type { AttendanceLocation, AttendanceRecord, AttendanceSubmission } from '@renuka/shared';
+import type {
+  AttendanceLocation,
+  AttendanceRecord,
+  AttendanceSubmission,
+  RecordedAttendanceLocation,
+} from '@renuka/shared';
+import type { reverseGeocoder } from '../../integrations/geocoding.js';
 import type { Config } from '../../config.js';
 import { AppError } from '../../middleware/errors.js';
 import type { Models } from '../../models/index.js';
@@ -33,7 +39,12 @@ const fingerprint = (input: AttendanceSubmission) =>
     )
     .digest('hex');
 
-export function attendanceService(models: Models, config: Config, clock = () => new Date()) {
+export function attendanceService(
+  models: Models,
+  config: Config,
+  clock = () => new Date(),
+  geocode?: ReturnType<typeof reverseGeocoder>,
+) {
   const { attendance, users } = models;
   const timezone = config.BUSINESS_TIMEZONE;
   const format = new Intl.DateTimeFormat('en-CA', {
@@ -49,13 +60,15 @@ export function attendanceService(models: Models, config: Config, clock = () => 
     point?: AttendanceData['checkOutLocation'],
     accuracy?: number | null,
     captured?: Date | null,
-  ): AttendanceLocation | undefined {
+    address?: string | null,
+  ): RecordedAttendanceLocation | undefined {
     if (!point || accuracy == null || !captured) return;
     return {
       longitude: point.coordinates[0],
       latitude: point.coordinates[1],
       accuracy,
       capturedAt: captured.toISOString(),
+      ...(address ? { address, attribution: config.GEOCODING_ATTRIBUTION } : {}),
     };
   }
   function serialize(
@@ -78,16 +91,47 @@ export function attendanceService(models: Models, config: Config, clock = () => 
         row.status === 'CHECKED_IN' && row.checkInTime <= limit(now) ? 'INCOMPLETE' : row.status,
       ...(includeLocation
         ? {
-            checkInLocation: fix(row.checkInLocation, row.checkInAccuracy, row.checkInCapturedAt),
+            checkInLocation: fix(
+              row.checkInLocation,
+              row.checkInAccuracy,
+              row.checkInCapturedAt,
+              row.checkInAddress,
+            ),
             checkOutLocation: fix(
               row.checkOutLocation,
               row.checkOutAccuracy,
               row.checkOutCapturedAt,
+              row.checkOutAddress,
             ),
           }
         : {}),
     };
   }
+  async function withAddresses(row: Row, now: Date, employee?: AttendanceRecord['employee']) {
+    const record = serialize(row, now, employee, true);
+    if (!geocode) return record;
+    const addresses = await Promise.all(
+      (['checkIn', 'checkOut'] as const).map(async (action) => {
+        const location = record[`${action}Location`];
+        if (!location || location.address) return {};
+        const result = await geocode(
+          location.latitude,
+          location.longitude,
+          location.accuracy,
+        ).catch(() => null);
+        const address = result?.address;
+        if (!address) return {};
+        location.address = address;
+        location.attribution = config.GEOCODING_ATTRIBUTION;
+        return { [`${action}Address`]: address };
+      }),
+    );
+    const updates = Object.assign({}, ...addresses);
+    if (Object.keys(updates).length)
+      await attendance.updateOne({ _id: row._id }, { $set: updates }).catch(() => undefined);
+    return record;
+  }
+
   function validateFix(location: AttendanceLocation, now: Date) {
     const age = now.getTime() - Date.parse(location.capturedAt);
     if (age < -5000)
@@ -308,11 +352,11 @@ export function attendanceService(models: Models, config: Config, clock = () => 
           .findOne({ employeeId, $or: [{ attendanceDate }, { checkOutDate: attendanceDate }] })
           .sort({ checkInTime: -1, _id: -1 })
           .lean());
-      const record = row ? serialize(row, now) : null;
+      const record = row ? await withAddresses(row, now) : null;
       return {
         attendanceDate,
         timezone,
-        serverTime: now.toISOString(),
+        serverTime: clock().toISOString(),
         attendance: record,
         ...(row && record?.status === 'CHECKED_IN'
           ? { checkoutDeadline: new Date(row.checkInTime.getTime() + shiftWindowMs).toISOString() }
@@ -338,7 +382,7 @@ export function attendanceService(models: Models, config: Config, clock = () => 
     async ownDetail(employeeId: string, id: string) {
       const record = await attendance.findOne({ employeeId, _id: id }).lean();
       if (!record) throw notFound();
-      return serialize(record, clock(), undefined, true);
+      return withAddresses(record, clock());
     },
     async adminDetail(actor: Actor, id: string, context: AuditContext) {
       const row = await attendance.findById(id).lean();
@@ -346,12 +390,11 @@ export function attendanceService(models: Models, config: Config, clock = () => 
       const [user] = await employeeDirectory(actor, { employeeId: row.employeeId.toString() });
       if (!user) throw notFound();
       await audit(context, actor.id, 'ATTENDANCE_VIEWED', row._id);
-      return serialize(
-        row,
-        clock(),
-        { employeeCode: user.employeeCode, fullName: user.fullName, department: user.department },
-        true,
-      );
+      return withAddresses(row, clock(), {
+        employeeCode: user.employeeCode,
+        fullName: user.fullName,
+        department: user.department,
+      });
     },
     async list(actor: Actor, query: ReportQuery & { page: number; limit: number }) {
       const now = clock();

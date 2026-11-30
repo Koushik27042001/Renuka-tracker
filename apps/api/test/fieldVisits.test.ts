@@ -400,6 +400,9 @@ it('aggregates scoped attendance and visits, provides marker pages and restricts
   await call('get', '/analytics/export?report=employees', 'MANAGER')
     .expect(200)
     .expect(({ text }) => {
+      expect(text.trimEnd().split('\r\n')).toHaveLength(2);
+      expect(text).toContain('Check-ins (UTC)');
+      expect(text).toContain('VIS-' + id.toUpperCase());
       expect(text).toContain('WORKER');
       expect(text).not.toContain('OTHER');
     });

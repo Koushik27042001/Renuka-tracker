@@ -20,6 +20,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AttendanceLocation,
   AttendanceRecord,
+  RecordedAttendanceLocation,
   AttendanceSubmission,
   CheckInPlace,
   CurrentAttendance,
@@ -337,6 +338,8 @@ export function AttendanceHome({
           )}
         </View>
       )}
+      <Point label="Check-in" location={row?.checkInLocation} />
+      <Point label="Checkout" location={row?.checkOutLocation} />
       <View style={styles.dashboardLinks} accessibilityLabel="Quick actions">
         <DashboardLink title="Field visits" onPress={() => navigation.navigate('Visits')} />
         <DashboardLink title="Attendance history" onPress={() => navigation.navigate('History')} />
@@ -378,6 +381,11 @@ export function ShiftScreen(
   const [busy, setBusy] = useState(false);
   const [locationProgress, setLocationProgress] = useState('');
   const [confirmed, setConfirmed] = useState<AttendanceRecord>();
+  const confirmedDetail = useQuery({
+    queryKey: ['attendance', 'detail', confirmed?.id],
+    enabled: !!confirmed,
+    queryFn: ({ signal }) => mobileAttendance.detail(confirmed!.id, signal),
+  });
   const title = checkout ? 'checkout' : 'check-in';
   useFocusEffect(useCallback(() => () => locationRequest.current?.abort(), []));
 
@@ -478,6 +486,14 @@ export function ShiftScreen(
           {checkout && (
             <Text style={styles.muted}>Working time {minutesText(confirmed.workingMinutes)}</Text>
           )}
+          <Point
+            label={checkout ? 'Checkout' : 'Check-in'}
+            location={
+              checkout
+                ? (confirmedDetail.data?.checkOutLocation ?? confirmed.checkOutLocation)
+                : (confirmedDetail.data?.checkInLocation ?? confirmed.checkInLocation)
+            }
+          />
           <Action title="Done" onPress={() => props.navigation.goBack()} />
         </View>
       ) : (
@@ -685,7 +701,7 @@ export function AttendanceHistory({
   );
 }
 
-function Point({ label, location }: { label: string; location?: AttendanceLocation }) {
+function Point({ label, location }: { label: string; location?: RecordedAttendanceLocation }) {
   const [error, setError] = useState(false);
   if (!location) return null;
   const open = () => {
@@ -701,6 +717,8 @@ function Point({ label, location }: { label: string; location?: AttendanceLocati
         {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)} · ±
         {Math.round(location.accuracy)} m
       </Text>
+      <Text style={styles.muted}>{location.address ?? 'Address unavailable'}</Text>
+      {location.attribution && <Text style={styles.muted}>{location.attribution}</Text>}
       {error && <Problem message="Could not open Maps." />}
       <Action title="Open in Maps" onPress={open} secondary />
     </View>

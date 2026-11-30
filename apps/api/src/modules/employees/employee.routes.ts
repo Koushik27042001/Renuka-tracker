@@ -75,8 +75,14 @@ export function employeeRoutes(service: Service, authenticate: RequestHandler) {
       success(res.status(201), 'Employee created', { employee });
     }),
   );
+  router.get('/birthdays/upcoming', async (req, res) => {
+    const birthdays = await service.upcomingBirthdays(actor(req));
+    success(res, 'Employee birthdays retrieved', { birthdays });
+  });
   router.get('/birthdays/today', async (req, res) => {
-    const birthdays = await service.birthdaysToday(actor(req));
+    const birthdays = (await service.upcomingBirthdays(actor(req), 0)).map(
+      ({ date, ...employee }) => employee,
+    );
     success(res, 'Employee birthdays retrieved', { birthdays });
   });
   router.get('/stats', async (req, res) =>

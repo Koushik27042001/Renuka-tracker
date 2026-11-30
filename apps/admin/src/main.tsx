@@ -4,6 +4,8 @@ import { createBrowserRouter, Link, NavLink, Outlet, RouterProvider } from 'reac
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import {
   BriefcaseBusiness,
+  CalendarDays,
+  Wallet,
   ClipboardList,
   LayoutDashboard,
   LogOut,
@@ -18,6 +20,8 @@ import { EmployeeForm, EditEmployee } from './EmployeeForm';
 import { EmployeeProfile } from './EmployeeProfile';
 import { EmployeesPage, initials } from './EmployeesPage';
 import { Protected, SessionProvider, useSession } from './session';
+import { HolidayCalendar } from './HolidayCalendar';
+import { PayrollPage } from './PayrollPage';
 import { AttendancePage, AttendanceDetails } from './AttendancePage';
 import renukaLogo from '../../mobile/assets/cropped-LogoRenuka.jpg';
 
@@ -44,6 +48,8 @@ const nav = [
   { path: '/attendance', label: 'Attendance', icon: ClipboardList },
   { path: '/visits', label: 'Field Visits', icon: BriefcaseBusiness },
   { path: '/reports', label: 'Reports', icon: ChartNoAxesColumn },
+  { path: '/holidays', label: 'Holidays', icon: CalendarDays },
+  { path: '/salary', label: 'Salary', icon: Wallet },
   { path: '/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -219,6 +225,8 @@ const router = createBrowserRouter([
           { path: '/visits/:id', element: <FieldVisitDetails /> },
           { path: '/reports', element: <AnalyticsDashboard /> },
           { path: '/reports/locations', element: <RecordedLocations /> },
+          { path: '/holidays', element: <HolidayCalendar /> },
+          { path: '/salary', element: <PayrollPage /> },
           { path: '/settings', element: <Overview /> },
           {
             path: '*',

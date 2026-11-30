@@ -55,6 +55,8 @@ export type Employee = Omit<EmployeeInput, 'dateOfJoining' | 'birthday'> & {
 
 export type EmployeeBirthday = Pick<Employee, 'id' | 'fullName' | 'employeeCode' | 'department'>;
 
+export type UpcomingEmployeeBirthday = EmployeeBirthday & { date: string };
+
 export type EmployeeStats = {
   totalEmployees: number;
   activeEmployees: number;

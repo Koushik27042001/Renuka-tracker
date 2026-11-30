@@ -52,31 +52,32 @@ function valid(filters: FieldFilters) {
 }
 function BirthdayNotifications() {
   const birthdays = useQuery({
-    queryKey: ['employees', 'birthdays', 'today'],
-    queryFn: ({ signal }) => employeeApi.birthdaysToday(signal),
+    queryKey: ['employees', 'birthdays', 'upcoming'],
+    queryFn: ({ signal }) => employeeApi.upcomingBirthdays(signal),
     refetchInterval: 60_000,
   });
 
   return (
     <section className="panel profile-panel" aria-labelledby="birthday-notifications">
-      <h2 id="birthday-notifications">Employee birthdays today</h2>
+      <h2 id="birthday-notifications">Employee birthdays in the next 15 days</h2>
       {birthdays.error ? (
         <LoadError error={birthdays.error} retry={() => void birthdays.refetch()} />
       ) : (
         <div aria-live="polite">
           {birthdays.isPending ? (
-            <p>Checking today’s birthdays…</p>
+            <p>Checking upcoming birthdays…</p>
           ) : birthdays.data.length ? (
             <ul>
               {birthdays.data.map((employee) => (
                 <li key={employee.id}>
                   <Link to={'/employees/' + employee.id}>{employee.fullName}</Link>
-                  {' · ' + employee.employeeCode + ' · ' + employee.department}
+                  {' · ' + employee.department + ' · '}
+                  <time dateTime={employee.date}>{employee.date}</time>
                 </li>
               ))}
             </ul>
           ) : (
-            <p>No employee birthdays today.</p>
+            <p>No employee birthdays in the next 15 days.</p>
           )}
         </div>
       )}

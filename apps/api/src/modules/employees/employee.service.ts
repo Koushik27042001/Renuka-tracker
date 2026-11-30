@@ -1,7 +1,7 @@
 import { mongo, Types } from 'mongoose';
 import type {
   Employee,
-  EmployeeBirthday,
+  UpcomingEmployeeBirthday,
   EmployeeInput,
   employeeProfilePatch,
   employeeStatusInput,
@@ -90,6 +90,7 @@ const statusEvents = {
 export function employeeService(models: Models, passwords: Passwords, timezone: string) {
   const birthdayFormat = new Intl.DateTimeFormat('en-CA', {
     timeZone: timezone,
+    year: 'numeric',
     month: '2-digit',
     day: '2-digit',
   });
@@ -334,30 +335,33 @@ export function employeeService(models: Models, passwords: Passwords, timezone: 
         departments: departments.sort(),
       };
     },
-    async birthdaysToday(actor: Actor): Promise<EmployeeBirthday[]> {
-      const parts = birthdayFormat.formatToParts(new Date());
-      const month = parts.find((part) => part.type === 'month')?.value;
-      const day = parts.find((part) => part.type === 'day')?.value;
+    async upcomingBirthdays(actor: Actor, daysAhead = 15): Promise<UpcomingEmployeeBirthday[]> {
+      const today = Date.parse(birthdayFormat.format(new Date()));
+      const dates = new Map<string, string>();
+      for (let offset = 0; offset <= daysAhead; offset++) {
+        const date = new Date(today + offset * 86_400_000).toISOString().slice(0, 10);
+        dates.set(date.slice(5), date);
+      }
       const matches = await users
         .find({
           ...scope(actor),
           birthday: { $type: 'date' },
           $expr: {
-            $eq: [
+            $in: [
               { $dateToString: { format: '%m-%d', date: '$birthday', timezone: 'UTC' } },
-              month + '-' + day,
+              [...dates.keys()],
             ],
           },
         })
-        .select('fullName employeeCode department')
+        .select('fullName employeeCode department birthday')
         .sort({ fullName: 1, _id: 1 })
         .lean();
-      return matches.map(({ _id, fullName, employeeCode, department }) => ({
-        id: _id.toString(),
-        fullName,
-        employeeCode,
-        department,
-      }));
+      return matches
+        .flatMap(({ _id, fullName, employeeCode, department, birthday }) => {
+          const date = birthday && dates.get(birthday.toISOString().slice(5, 10));
+          return date ? [{ id: _id.toString(), fullName, employeeCode, department, date }] : [];
+        })
+        .sort((a, b) => a.date.localeCompare(b.date));
     },
     async exportRows(actor: Actor, criteria: EmployeeFilters, context: AuditContext) {
       await audit(actor, context, 'EMPLOYEES_EXPORTED');

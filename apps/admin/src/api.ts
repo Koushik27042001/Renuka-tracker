@@ -1,6 +1,6 @@
 import type {
   Employee,
-  EmployeeBirthday,
+  UpcomingEmployeeBirthday,
   EmployeeInput,
   EmployeeList,
   EmployeeStats,
@@ -158,10 +158,23 @@ const payload = (method: string, body?: unknown) => ({
   method,
   body: body === undefined ? undefined : JSON.stringify(body),
 });
+export type Holiday = { date: string; name: string };
+
+export const holidayApi = {
+  list: async (month: string, signal?: AbortSignal) =>
+    data<{ holidays: Holiday[] }>(
+      await authorized('/holidays?' + new URLSearchParams({ month }), { signal }),
+    ).then(({ holidays }) => holidays),
+  create: async (holiday: Holiday) =>
+    data<{ holiday: Holiday }>(await authorized('/holidays', payload('POST', holiday))),
+  remove: async (date: string) =>
+    data(await authorized('/holidays/' + encodeURIComponent(date), payload('DELETE'))),
+};
+
 export const employeeApi = {
-  birthdaysToday: async (signal?: AbortSignal) =>
-    data<{ birthdays: EmployeeBirthday[] }>(
-      await authorized('/employees/birthdays/today', { signal }),
+  upcomingBirthdays: async (signal?: AbortSignal) =>
+    data<{ birthdays: UpcomingEmployeeBirthday[] }>(
+      await authorized('/employees/birthdays/upcoming', { signal }),
     ).then(({ birthdays }) => birthdays),
   list: async (filters: Filters, signal?: AbortSignal) =>
     data<EmployeeList>(await authorized('/employees' + query(filters), { signal })),

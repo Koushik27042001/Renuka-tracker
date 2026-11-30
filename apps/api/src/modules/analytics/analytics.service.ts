@@ -133,6 +133,100 @@ export function analyticsService(models: Models, config: Config) {
   return {
     timezone,
     range,
+    async employeeDayRows(actor: VisitActor, query: Query) {
+      const result = await scope(actor, query);
+      const dates = { $gte: result.from, $lte: result.to };
+      const directory = new Map(
+        result.directory.map((employee) => [employee._id.toString(), employee]),
+      );
+      const rows = new Map<
+        string,
+        {
+          date: string;
+          employee: (typeof result.directory)[number];
+          checkIns: string[];
+          checkOuts: string[];
+          workingMinutes: number;
+          visits: string[];
+        }
+      >();
+      function daily(employeeId: string, date: string) {
+        const key = date + ':' + employeeId;
+        let row = rows.get(key);
+        if (!row) {
+          row = {
+            date,
+            employee: directory.get(employeeId)!,
+            checkIns: [],
+            checkOuts: [],
+            workingMinutes: 0,
+            visits: [],
+          };
+          rows.set(key, row);
+        }
+        return row;
+      }
+
+      const attendance = models.attendance
+        .find({
+          employeeId: result.employeeId,
+          $or: [{ attendanceDate: dates }, { checkOutDate: dates }],
+        })
+        .select(
+          'employeeId attendanceDate checkOutDate checkInTime checkOutTime checkInPlace status workingMinutes',
+        )
+        .sort({ checkInTime: 1, _id: 1 })
+        .lean()
+        .cursor();
+      const expired = cutoff();
+      for await (const shift of attendance) {
+        const employeeId = shift.employeeId.toString();
+        if (shift.attendanceDate >= result.from && shift.attendanceDate <= result.to) {
+          const status =
+            shift.status === 'CHECKED_IN' && shift.checkInTime <= expired
+              ? 'INCOMPLETE'
+              : shift.status;
+          daily(employeeId, shift.attendanceDate).checkIns.push(
+            [shift.checkInTime.toISOString(), shift.checkInPlace, status]
+              .filter(Boolean)
+              .join(' / '),
+          );
+        }
+        if (shift.checkOutTime) {
+          const date = shift.checkOutDate ?? format.format(shift.checkOutTime);
+          if (date >= result.from && date <= result.to) {
+            const row = daily(employeeId, date);
+            row.checkOuts.push(shift.checkOutTime.toISOString());
+            row.workingMinutes += shift.workingMinutes ?? 0;
+          }
+        }
+      }
+      const visits = models.visits
+        .find(result.visits)
+        .select('employeeId visitDate clientName purpose status submittedAt')
+        .sort({ visitDate: 1, submittedAt: 1, _id: 1 })
+        .lean()
+        .cursor();
+      for await (const visit of visits) {
+        daily(visit.employeeId.toString(), visit.visitDate).visits.push(
+          [
+            'VIS-' + visit._id.toString().toUpperCase(),
+            visit.clientName,
+            visit.purpose,
+            visit.status,
+            visit.submittedAt?.toISOString(),
+          ]
+            .filter(Boolean)
+            .join(' / ')
+            .replace(/[\r\n]+/g, ' '),
+        );
+      }
+      return [...rows.values()].sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          a.employee.employeeCode.localeCompare(b.employee.employeeCode),
+      );
+    },
     async overview(actor: VisitActor, query: Query) {
       const result = await scope(actor, query);
       const date = today();

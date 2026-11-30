@@ -157,13 +157,63 @@ it('returns today’s birthdays by business date and administrative scope', asyn
     expect(all.body.data.birthdays.map((employee: { id: string }) => employee.id)).toEqual(
       expect.arrayContaining([firstId, otherId]),
     );
-    await agent().get(base + '/birthdays/today').expect(401);
+    const futureDate = (days: number) => new Date(Date.parse(businessDate) + days * 86_400_000);
+    await models.users.updateOne({ _id: otherId }, { $set: { birthday: futureDate(15) } });
+    const upcoming = await admin('get', '/birthdays/upcoming').expect(200);
+    expect(upcoming.body.data.birthdays).toMatchObject([
+      { id: firstId, date: businessDate },
+      { id: otherId, date: futureDate(15).toISOString().slice(0, 10) },
+    ]);
+    await models.users.updateOne({ _id: otherId }, { $set: { birthday: futureDate(16) } });
+    await admin('get', '/birthdays/upcoming')
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.data.birthdays.map(({ id }: { id: string }) => id)).toEqual([firstId]),
+      );
+    await agent()
+      .get(base + '/birthdays/today')
+      .expect(401);
   } finally {
     await models.users.updateMany(
       { _id: { $in: [firstId, otherId] } },
       { $set: { birthday: new Date(sample.birthday) } },
     );
   }
+});
+
+it('lets admins add, list and remove a holiday without duplicate dates', async () => {
+  const path = '/api/v1/holidays';
+  const auth = { type: 'bearer' as const };
+  const holiday = { date: '2026-12-25', name: 'Christmas' };
+  await agent()
+    .get(path + '?month=2026-12')
+    .expect(401);
+  await agent()
+    .post(path)
+    .auth(adminToken, auth)
+    .send({ ...holiday, date: '2026-12-32' })
+    .expect(400);
+  await agent().post(path).auth(adminToken, auth).send(holiday).expect(201);
+  await agent().post(path).auth(superToken, auth).send(holiday).expect(409);
+  await agent()
+    .get(path + '?month=2026-12')
+    .auth(superToken, auth)
+    .expect(200)
+    .expect(({ body }) => expect(body.data.holidays).toEqual([holiday]));
+  await agent()
+    .get(path + '?month=2027-01')
+    .auth(superToken, auth)
+    .expect(200)
+    .expect(({ body }) => expect(body.data.holidays).toEqual([]));
+  await agent()
+    .delete(path + '/' + holiday.date)
+    .auth(adminToken, auth)
+    .expect(200);
+  await agent()
+    .get(path + '?month=2026-12')
+    .auth(superToken, auth)
+    .expect(200)
+    .expect(({ body }) => expect(body.data.holidays).toEqual([]));
 });
 
 it('paginates, searches case-insensitively, filters, and scopes administrative access', async () => {

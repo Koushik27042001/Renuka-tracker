@@ -713,3 +713,42 @@ td:first-child {
     min-width: 0;
   }
 }
+
+.holiday-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  max-width: 42rem;
+}
+.holiday-weekday {
+  font-weight: 650;
+  text-align: center;
+}
+button.holiday-day {
+  min-width: 0;
+  padding: 6px 0;
+  border: 1px solid #cbd9d4;
+  background: #fff;
+  color: #153e35;
+}
+button.holiday-day.has-holiday {
+  background: #dbeee6;
+  font-weight: 750;
+}
+button.holiday-day[aria-pressed='true'] {
+  border-color: #176b63;
+  box-shadow: inset 0 0 0 1px #176b63;
+}
+.holiday-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.holiday-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}

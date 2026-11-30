@@ -1026,6 +1026,75 @@
         }
       }
     },
+    "/api/v1/employees/birthdays/upcoming": {
+      "get": {
+        "tags": ["Employees"],
+        "summary": "List employee birthdays from today through 15 days ahead",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Birthday notifications within the administrator's employee scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "message", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": ["birthdays"],
+                      "properties": {
+                        "birthdays": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": ["id", "fullName", "employeeCode", "department", "date"],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "fullName": {
+                                "type": "string"
+                              },
+                              "employeeCode": {
+                                "type": "string"
+                              },
+                              "department": {
+                                "type": "string"
+                              },
+                              "date": {
+                                "type": "string",
+                                "format": "date"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Administrator access required."
+          }
+        }
+      }
+    },
     "/api/v1/employees/birthdays/today": {
       "get": {
         "tags": ["Employees"],
@@ -1068,6 +1137,206 @@
           },
           "401": { "description": "Authentication required." },
           "403": { "description": "Administrator access required." }
+        }
+      }
+    },
+    "/api/v1/holidays": {
+      "get": {
+        "tags": ["Holidays"],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List holidays for a calendar month",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Holidays retrieved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "message", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": ["holidays"],
+                      "properties": {
+                        "holidays": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": ["date", "name"],
+                            "properties": {
+                              "date": {
+                                "type": "string",
+                                "format": "date"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 120
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Administrator access required."
+          }
+        }
+      },
+      "post": {
+        "tags": ["Holidays"],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create an organization holiday",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["date", "name"],
+                "properties": {
+                  "date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Holiday added.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "message", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": ["holiday"],
+                      "properties": {
+                        "holiday": {
+                          "type": "object",
+                          "required": ["date", "name"],
+                          "properties": {
+                            "date": {
+                              "type": "string",
+                              "format": "date"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Administrator access required."
+          },
+          "409": {
+            "description": "The date already has a holiday."
+          }
+        }
+      }
+    },
+    "/api/v1/holidays/{date}": {
+      "delete": {
+        "tags": ["Holidays"],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove an organization holiday",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "date",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Holiday removed."
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Administrator access required."
+          }
         }
       }
     },
@@ -7191,10 +7460,10 @@
             "additionalProperties": false
           },
           "checkInLocation": {
-            "$ref": "#/components/schemas/AttendanceLocation"
+            "$ref": "#/components/schemas/RecordedAttendanceLocation"
           },
           "checkOutLocation": {
-            "$ref": "#/components/schemas/AttendanceLocation"
+            "$ref": "#/components/schemas/RecordedAttendanceLocation"
           }
         },
         "required": [
@@ -7207,6 +7476,38 @@
           "workingMinutes",
           "status"
         ],
+        "additionalProperties": false
+      },
+      "RecordedAttendanceLocation": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "accuracy": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Horizontal accuracy in metres"
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "address": {
+            "type": "string"
+          },
+          "attribution": {
+            "type": "string"
+          }
+        },
+        "required": ["latitude", "longitude", "accuracy", "capturedAt"],
         "additionalProperties": false
       },
       "AttendanceLocation": {

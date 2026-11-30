@@ -12,7 +12,7 @@ import {
   UserMinus,
   Users,
 } from 'lucide-react';
-import type { AttendanceLocation, AttendanceStatus } from '@renuka/shared';
+import type { RecordedAttendanceLocation, AttendanceStatus } from '@renuka/shared';
 import { attendanceApi, type AttendanceFilters } from './attendance.api';
 import { LoadError } from './EmployeesPage';
 
@@ -330,7 +330,7 @@ function Location({
   timestamp,
 }: {
   title: string;
-  location?: AttendanceLocation;
+  location?: RecordedAttendanceLocation;
   timestamp: string;
 }) {
   return (
@@ -343,6 +343,8 @@ function Location({
             {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)} · ±
             {Math.round(location.accuracy)} m
           </p>
+          <p>{location.address ?? 'Address unavailable'}</p>
+          {location.attribution && <small>{location.attribution}</small>}
           <a
             className="secondary"
             href={

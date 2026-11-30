@@ -67,22 +67,28 @@ export function analyticsRoutes(
         query.report === 'employees'
           ? [
               [
+                'Business date',
+                'Business timezone',
                 'Employee code',
                 'Employee',
                 'Department',
-                'Attendance records',
-                'Completed sessions',
+                'Check-ins (UTC)',
+                'Checkouts (UTC)',
                 'Working minutes',
-                'Submitted visits',
+                'Visit count',
+                'Field visits (ID / client / address / status / submitted UTC)',
               ],
-              ...(await service.employees(actor, query, true)).employees.map((row) => [
-                row.employeeCode,
-                row.fullName,
-                row.department,
-                row.sessions,
-                row.completed,
+              ...(await service.employeeDayRows(actor, query)).map((row) => [
+                row.date,
+                service.timezone,
+                row.employee.employeeCode,
+                row.employee.fullName,
+                row.employee.department,
+                row.checkIns.join(' | '),
+                row.checkOuts.join(' | '),
                 row.workingMinutes,
-                row.visits,
+                row.visits.length,
+                row.visits.join(' | '),
               ]),
             ]
           : [

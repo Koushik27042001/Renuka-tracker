@@ -1,4 +1,6 @@
 import { mongo, type Connection } from 'mongoose';
+import { holidayModel } from '../modules/holidays/holiday.model.js';
+import { payrollModels } from '../modules/payroll/payroll.model.js';
 import { visitModel } from '../modules/visits/visit.model.js';
 import { attendanceModel } from '../modules/attendance/attendance.model.js';
 import { employeeCounterModel } from './EmployeeCounter.model.js';
@@ -9,6 +11,8 @@ import { auditLogModel } from './AuditLog.model.js';
 export function createModels(connection: Connection) {
   return {
     users: userModel(connection),
+    holidays: holidayModel(connection),
+    ...payrollModels(connection),
     attendance: attendanceModel(connection),
     visits: visitModel(connection),
     employeeCounters: employeeCounterModel(connection),
@@ -27,6 +31,8 @@ export async function createIndexes(models: Models) {
   await models.users.createIndexes();
   await models.attendance.createIndexes();
   await models.visits.createIndexes();
+  await models.payrollRates.createIndexes();
+  await models.payrollLeave.createIndexes();
   await models.sessions.createIndexes();
   await models.auditLogs.createIndexes();
 }

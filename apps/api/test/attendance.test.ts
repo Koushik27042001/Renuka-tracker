@@ -56,7 +56,10 @@ beforeAll(async () => {
     ready: () => databaseReady(db!.connection),
     connected: () => db!.connection.readyState === 1,
   };
-  app = createApp(options);
+  app = createApp({
+    ...options,
+    geocoder: async () => ({ address: '12 Market Street', provider: 'test' }),
+  });
   for (const [code, role, department] of [
     ['EMP0001', 'EMPLOYEE', 'Operations'],
     ['EMP0002', 'EMPLOYEE', 'Logistics'],
@@ -109,7 +112,15 @@ it('atomically creates one active session and safely replays the same key', asyn
     .expect(409);
   await call('get', '/me/current', 'EMP0001')
     .expect(200)
-    .expect(({ body }) => expect(body.data.attendance.id).toBe(shiftId));
+    .expect(({ body }) =>
+      expect(body.data.attendance).toMatchObject({
+        id: shiftId,
+        checkInLocation: { latitude: 22.57, longitude: 88.36, address: '12 Market Street' },
+      }),
+    );
+  expect((await models.attendance.findById(shiftId).lean())?.checkInAddress).toBe(
+    '12 Market Street',
+  );
 });
 
 it('validates fresh GPS accuracy, range, identity, and employee account access', async () => {
@@ -160,7 +171,17 @@ it('checks out once, reconciles retries and keeps history and locations private'
   await call('get', '/me/' + shiftId, 'EMP0002').expect(404);
   await call('get', '/me/' + shiftId, 'EMP0001')
     .expect(200)
-    .expect(({ body }) => expect(body.data.attendance.checkInLocation.latitude).toBe(22.57));
+    .expect(({ body }) =>
+      expect(body.data.attendance).toMatchObject({
+        checkInLocation: { latitude: 22.57, address: '12 Market Street' },
+        checkOutLocation: { longitude: 88.36, address: '12 Market Street' },
+      }),
+    );
+  await call('get', '/' + shiftId, 'MANAGER')
+    .expect(200)
+    .expect(({ body }) =>
+      expect(body.data.attendance.checkOutLocation.address).toBe('12 Market Street'),
+    );
   await call('get', '/', 'EMP0001').expect(403);
 });
 
@@ -264,4 +285,90 @@ it('expires checkout at exactly 20 hours and permits a new check-in', async () =
   expect(next.attendance.status).toBe('CHECKED_IN');
   expect(next.attendance.id).not.toBe(attendance.id);
   expect((await service.ownDetail(actor, attendance.id)).status).toBe('INCOMPLETE');
+});
+
+it('calculates distinct daily workdays and monthly deductions from recorded unpaid leave', async () => {
+  const api = (method: 'get' | 'patch' | 'post' | 'delete', path = '', identity = 'MANAGER') =>
+    request(app)
+      [method]('/api/v1/payroll' + path)
+      .auth(tokens[identity], { type: 'bearer' });
+  const daily = ids.EMP0001;
+  const monthly = ids.EMP0003;
+  const outside = ids.EMP0002;
+  const period = '2026-09';
+  const dailyRate = { wageType: 'DAILY', ratePaise: 75_050, effectiveMonth: period };
+  await api('patch', '/' + daily + '/rate', 'EMP0001')
+    .send(dailyRate)
+    .expect(403);
+  await api('patch', '/' + outside + '/rate')
+    .send(dailyRate)
+    .expect(404);
+  await api('patch', '/' + daily + '/rate')
+    .send(dailyRate)
+    .expect(200);
+  await api('patch', '/' + daily + '/rate')
+    .send({ ...dailyRate, effectiveMonth: '2026-10', ratePaise: 90_000 })
+    .expect(200);
+  await api('patch', '/' + monthly + '/rate')
+    .send({ wageType: 'MONTHLY', ratePaise: 3_000_000, effectiveMonth: period })
+    .expect(200);
+
+  const saved = await models.attendance.findById(shiftId).lean().orFail();
+  const checkInTime = new Date(period + '-07T03:30:00Z');
+  const checkOutTime = new Date(period + '-07T08:30:00Z');
+  const shift = {
+    employeeId: daily,
+    timezone: saved.timezone,
+    checkInLocation: saved.checkInLocation,
+    checkInAccuracy: saved.checkInAccuracy,
+    checkInCapturedAt: checkInTime,
+    checkInTime,
+    checkInFingerprint: 'payroll-fixture',
+  };
+  await models.attendance.insertMany([
+    ...[1, 2].map(() => ({
+      ...shift,
+      checkInKey: randomUUID(),
+      attendanceDate: period + '-07',
+      checkOutTime,
+      status: 'CHECKED_OUT',
+    })),
+    { ...shift, checkInKey: randomUUID(), attendanceDate: period + '-08', status: 'INCOMPLETE' },
+  ]);
+  const preview = async (divisor = '') =>
+    (await api('get', '?month=' + period + divisor).expect(200)).body.data.rows;
+  const initial = await preview();
+  expect(initial).toContainEqual(
+    expect.objectContaining({ id: daily, completedDays: 1, payablePaise: 75_050 }),
+  );
+  expect(initial).toContainEqual(
+    expect.objectContaining({ id: monthly, completedDays: 0, payablePaise: 3_000_000 }),
+  );
+  expect(initial.map(({ id }: { id: string }) => id)).not.toContain(outside);
+  const date = period + '-09';
+  await api('post', '/' + daily + '/leave')
+    .send({ date })
+    .expect(409);
+  await api('post', '/' + monthly + '/leave')
+    .send({ date })
+    .expect(200);
+  await api('post', '/' + monthly + '/leave')
+    .send({ date })
+    .expect(200);
+  expect(await preview()).toContainEqual(
+    expect.objectContaining({ id: monthly, unpaidLeave: [date], payablePaise: null }),
+  );
+  expect(await preview('&divisor=30')).toContainEqual(
+    expect.objectContaining({
+      id: monthly,
+      unpaidLeave: [date],
+      completedDays: 0,
+      deductionPaise: 100_000,
+      payablePaise: 2_900_000,
+    }),
+  );
+  await api('delete', '/' + monthly + '/leave/' + date).expect(200);
+  expect(await preview()).toContainEqual(
+    expect.objectContaining({ id: monthly, unpaidLeave: [], payablePaise: 3_000_000 }),
+  );
 });

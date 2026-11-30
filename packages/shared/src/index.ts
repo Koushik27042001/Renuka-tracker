@@ -26,3 +26,4 @@ export async function fetchHealth(baseUrl: string, signal?: AbortSignal): Promis
 export * from './employees.js';
 export * from './attendance.js';
 export * from './visits.js';
+export * from './payroll.js';

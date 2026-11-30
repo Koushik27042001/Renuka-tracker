@@ -30,6 +30,8 @@ import { analyticsService } from './modules/analytics/analytics.service.js';
 import { visitRoutes } from './modules/visits/visit.routes.js';
 import { visitService } from './modules/visits/visit.service.js';
 import { cloudinaryEvidence, type EvidenceStore } from './integrations/cloudinary.js';
+import { holidayRoutes } from './modules/holidays/holiday.routes.js';
+import { payrollRoutes } from './modules/payroll/payroll.routes.js';
 import { reverseGeocoder } from './integrations/geocoding.js';
 import { pagination } from './modules/users/user.validation.js';
 
@@ -135,12 +137,16 @@ export function createApp(dependencies: {
   app.use(cookieParser());
   const employees = employeeService(models, passwords, config.BUSINESS_TIMEZONE);
   app.post('/api/v1/auth/account-setup', ...employeeAccountSetup(employees));
-  app.use('/api/v1/attendance', attendanceRoutes(attendanceService(models, config), authenticated));
+  const geocoder = dependencies.geocoder ?? reverseGeocoder(config);
+  app.use(
+    '/api/v1/attendance',
+    attendanceRoutes(attendanceService(models, config, undefined, geocoder), authenticated),
+  );
   const visits = visitService(
     models,
     config,
     dependencies.evidenceStore ?? cloudinaryEvidence(config),
-    dependencies.geocoder ?? reverseGeocoder(config),
+    geocoder,
   );
   const field = visitRoutes(models, visits, authenticated);
   app.use('/api/v1/visits', field.routes);
@@ -149,6 +155,8 @@ export function createApp(dependencies: {
     '/api/v1/analytics',
     analyticsRoutes(models, analyticsService(models, config), authenticated),
   );
+  app.use('/api/v1/holidays', holidayRoutes(models, authenticated));
+  app.use('/api/v1/payroll', payrollRoutes(models, config, authenticated));
   app.use('/api/v1/employees', employeeRoutes(employees, authenticated));
   app.use('/api/v1/auth', authRoutes(config, auth, authenticated));
   app.get('/api/v1/admin/access', authenticated, authorize('ADMIN', 'SUPER_ADMIN'), (_req, res) => {
