@@ -3,12 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { PayrollRow } from '@renuka/shared';
-import { authorized } from '../src/api';
+import { authorized, downloadFile } from '../src/api';
 import { PayrollPage } from '../src/PayrollPage';
 
 vi.mock('../src/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/api')>()),
   authorized: vi.fn(),
+  downloadFile: vi.fn(),
 }));
 
 afterEach(cleanup);
@@ -21,6 +22,7 @@ it('assigns a wage type and saves a daily rate in paise', async () => {
     department: 'Operations',
     rate: null,
     completedDays: 2,
+    workedMinutes: 735,
     unpaidLeave: [],
     deductionPaise: null,
     payablePaise: null,
@@ -34,7 +36,7 @@ it('assigns a wage type and saves a daily rate in paise', async () => {
       return Response.json({ data: { rate: row.rate } });
     }
     expect(path).toMatch(/^\/payroll\?month=/);
-    return Response.json({ data: { rows: [row], currentMonth: '2026-11' } });
+    return Response.json({ data: { rows: [row], currentMonth: '2026-11', workingDays: 25 } });
   });
   render(
     <QueryClientProvider
@@ -44,6 +46,11 @@ it('assigns a wage type and saves a daily rate in paise', async () => {
     </QueryClientProvider>,
   );
   fireEvent.click(await screen.findByRole('button', { name: 'Manage salary for Ravi Worker' }));
+  expect(screen.getByRole('columnheader', { name: 'Total hours' })).toBeTruthy();
+  expect(screen.getByRole('cell', { name: '12 h 15 m' })).toBeTruthy();
+  expect(
+    screen.getByText('Monthly leave deductions use 25 days this month, excluding Sundays.'),
+  ).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Wage type'), { target: { value: 'DAILY' } });
   fireEvent.change(screen.getByLabelText('Daily rate (₹)'), { target: { value: '750.50' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save pay settings' }));
@@ -56,4 +63,17 @@ it('assigns a wage type and saves a daily rate in paise', async () => {
   });
   expect(await screen.findByRole('cell', { name: 'Daily wages' })).toBeTruthy();
   expect(screen.getByRole('cell', { name: '₹1,501.00' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+  const [file, filename] = vi.mocked(downloadFile).mock.calls[0];
+  expect(filename).toMatch(/^salary-\d{4}-\d{2}\.csv$/);
+  const csv = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(file);
+  });
+  expect(csv.trimEnd().split('\r\n')).toEqual([
+    '"Employee","Wage type","Rate","Completed days","Total hours","Unpaid leave days","Deduction","Estimated gross pay"',
+    '"Ravi Worker · EMP0001 · Operations","Daily wages","₹750.50","2","12 h 15 m","—","₹0.00","₹1,501.00"',
+  ]);
 });

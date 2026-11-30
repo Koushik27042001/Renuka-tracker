@@ -340,7 +340,12 @@ it('exports scoped CSV safely and calculates employee-only statistics', async ()
   const csv = await admin('get', '/export?department=Logistics')
     .expect(200)
     .expect('Content-Disposition', /employees.csv/);
-  expect(csv.text).toContain('"\'=Other"');
+  const [headings, employee] = csv.text.trimEnd().split('\r\n');
+  expect(headings.replace(/^\uFEFF/, '')).toBe(
+    'Employee,Employee ID,Email,Phone,Department,Designation,Status,Joined,Birthday',
+  );
+  expect(employee).toMatch(/^"'=Other","EMP\d+","other@example\.test"/);
+  expect(employee).toContain('"Inactive","2026-11-24","1990-07-15"');
   expect(csv.text).not.toContain(sample.email);
   const scoped = await admin('get', '/export', adminToken).expect(200);
   expect(scoped.text).not.toContain('other@example.test');

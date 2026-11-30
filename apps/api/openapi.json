@@ -7503,6 +7503,10 @@
           "address": {
             "type": "string"
           },
+          "addressPrecision": {
+            "type": "string",
+            "enum": ["street", "area"]
+          },
           "attribution": {
             "type": "string"
           }

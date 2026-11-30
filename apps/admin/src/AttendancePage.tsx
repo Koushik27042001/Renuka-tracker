@@ -343,7 +343,12 @@ function Location({
             {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)} · ±
             {Math.round(location.accuracy)} m
           </p>
-          <p>{location.address ?? 'Address unavailable'}</p>
+          <p>
+            {location.address
+              ? (location.addressPrecision === 'area' ? 'Approximate area · ' : '') +
+                location.address
+              : 'Address unavailable'}
+          </p>
           {location.attribution && <small>{location.attribution}</small>}
           <a
             className="secondary"

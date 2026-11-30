@@ -717,7 +717,11 @@ function Point({ label, location }: { label: string; location?: RecordedAttendan
         {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)} · ±
         {Math.round(location.accuracy)} m
       </Text>
-      <Text style={styles.muted}>{location.address ?? 'Address unavailable'}</Text>
+      <Text style={styles.muted}>
+        {location.address
+          ? (location.addressPrecision === 'area' ? 'Approximate area · ' : '') + location.address
+          : 'Address unavailable'}
+      </Text>
       {location.attribution && <Text style={styles.muted}>{location.attribution}</Text>}
       {error && <Problem message="Could not open Maps." />}
       <Action title="Open in Maps" onPress={open} secondary />

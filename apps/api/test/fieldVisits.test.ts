@@ -231,6 +231,59 @@ it('sends the LocationIQ token as a query parameter and reads the mapped address
   }
 });
 
+it('uses nearby structured addresses for attendance and removes unreliable street detail', async () => {
+  const match = {
+    lat: '22.57003',
+    lon: '88.36002',
+    display_name: 'Unrelated nearby landmark',
+    address: {
+      house_number: '12',
+      road: 'Market Street',
+      neighbourhood: 'Central Quarter',
+      suburb: '  central   quarter ',
+      city: 'Kolkata',
+      state: 'West Bengal',
+      postcode: '700001',
+      country: 'India',
+    },
+  };
+  const area = 'Central Quarter, Kolkata, West Bengal, 700001, India';
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  try {
+    const lookup = (result: object, accuracy: number) => {
+      fetcher.mockResolvedValueOnce(Response.json(result));
+      return reverseGeocoder(
+        config({
+          GEOCODING_REVERSE_URL: 'https://geo.example.test/reverse',
+          GEOCODING_USER_AGENT: 'FieldForce test client',
+        }),
+      )(22.57, 88.36, accuracy, 'attendance');
+    };
+    await expect(lookup(match, 12)).resolves.toMatchObject({
+      address: '12 Market Street, ' + area,
+      precision: 'street',
+    });
+    await expect(lookup(match, 35)).resolves.toMatchObject({
+      address: 'Market Street, ' + area,
+      precision: 'street',
+    });
+    expect(fetcher.mock.calls[1][0].searchParams.get('zoom')).toBe('18');
+    expect(fetcher.mock.calls[1][0].searchParams.get('layer')).toBe('address');
+    await expect(lookup(match, 80)).resolves.toMatchObject({ address: area, precision: 'area' });
+    await expect(lookup({ ...match, lat: '22.571' }, 12)).resolves.toMatchObject({
+      address: area,
+      precision: 'area',
+    });
+    await expect(lookup({ ...match, lat: '23.57' }, 12)).resolves.toEqual({
+      address: null,
+      provider: null,
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('allows an opt-in local geocoder in development and requires HTTPS in production', () => {
   const settings = {
     GEOCODING_REVERSE_URL: 'http://127.0.0.1:8088/reverse',

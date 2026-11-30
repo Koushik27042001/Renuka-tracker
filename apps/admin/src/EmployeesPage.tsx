@@ -12,7 +12,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { employeeStatuses, type EmployeeStatus } from '@renuka/shared';
+import { employeeDirectoryColumns, employeeStatuses, type EmployeeStatus } from '@renuka/shared';
 import { employeeApi, type Filters } from './api';
 
 export const initials = (name: string) =>
@@ -230,18 +230,7 @@ export function EmployeesPage() {
             <table aria-busy={list.isFetching}>
               <thead>
                 <tr>
-                  {[
-                    'Employee',
-                    'Employee ID',
-                    'Email',
-                    'Phone',
-                    'Department',
-                    'Designation',
-                    'Status',
-                    'Joined',
-                    'Birthday',
-                    'Actions',
-                  ].map((label) => (
+                  {[...employeeDirectoryColumns, 'Actions'].map((label) => (
                     <th key={label} scope="col">
                       {label}
                     </th>

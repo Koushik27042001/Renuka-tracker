@@ -1,7 +1,12 @@
 import { Router, type RequestHandler } from 'express';
 import { Types } from 'mongoose';
 import { z } from 'zod';
-import type { PayRate, PayrollRow } from '@renuka/shared';
+import {
+  isPayrollSunday,
+  type PayRate,
+  type PayrollPreview,
+  type PayrollRow,
+} from '@renuka/shared';
 import type { Config } from '../../config.js';
 import { authorize } from '../../middleware/authorize.js';
 import { AppError } from '../../middleware/errors.js';
@@ -15,7 +20,6 @@ import { dayFormat, scopedEmployees } from '../visits/visit.service.js';
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const report = z.strictObject({
   month,
-  divisor: z.coerce.number().int().min(1).max(31).optional(),
   search: z.string().trim().min(1).max(80).optional(),
 });
 const employeeParams = z.strictObject({ id: objectId });
@@ -26,14 +30,21 @@ const rate = z.strictObject({
 });
 const leave = z.strictObject({ date: z.iso.date() });
 
-function salary(rate: PayRate | null, worked: number, leaveDays: number, divisor?: number) {
+function workingDaysInMonth(month: string) {
+  const lastDay = new Date(month + '-01T00:00:00Z');
+  lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
+  let workingDays = 0;
+  for (let day = 1; day <= lastDay.getUTCDate(); day++) {
+    if (!isPayrollSunday(month + '-' + String(day).padStart(2, '0'))) workingDays++;
+  }
+  return workingDays;
+}
+
+function salary(rate: PayRate | null, worked: number, leaveDays: number, workingDays: number) {
   if (!rate) return { deductionPaise: null, payablePaise: null };
   if (rate.wageType === 'DAILY')
     return { deductionPaise: 0, payablePaise: rate.ratePaise * worked };
-  if (leaveDays && !divisor) return { deductionPaise: null, payablePaise: null };
-  const deductionPaise = divisor
-    ? Math.round((rate.ratePaise * Math.min(leaveDays, divisor)) / divisor)
-    : 0;
+  const deductionPaise = Math.round((rate.ratePaise * leaveDays) / workingDays);
   return { deductionPaise, payablePaise: rate.ratePaise - deductionPaise };
 }
 
@@ -46,6 +57,7 @@ export function payrollRoutes(models: Models, config: Config, authenticated: Req
     '/',
     validateRequest({ query: report }, async ({ query }, req, res) => {
       const employees = await scopedEmployees(models, visitActor(req), { search: query.search });
+      const workingDays = workingDaysInMonth(query.month);
       const employeeId = { $in: employees.map((employee) => employee._id) };
       const dates = { $gte: query.month + '-01', $lte: query.month + '-31' };
       const [rates, worked, leaveDays] = await Promise.all([
@@ -61,20 +73,37 @@ export function payrollRoutes(models: Models, config: Config, authenticated: Req
             },
           },
         ]),
-        attendance.aggregate<{ _id: Types.ObjectId; count: number }>([
-          {
-            $match: {
-              employeeId,
-              attendanceDate: dates,
-              status: 'CHECKED_OUT',
-              checkInTime: { $type: 'date' },
-              checkOutTime: { $type: 'date' },
-              $expr: { $gte: ['$checkOutTime', '$checkInTime'] },
+        attendance.aggregate<{ _id: Types.ObjectId; completedDays: number; workedMinutes: number }>(
+          [
+            {
+              $match: {
+                employeeId,
+                attendanceDate: dates,
+                status: 'CHECKED_OUT',
+                checkInTime: { $type: 'date' },
+                checkOutTime: { $type: 'date' },
+                $expr: { $gte: ['$checkOutTime', '$checkInTime'] },
+              },
             },
-          },
-          { $group: { _id: { employeeId: '$employeeId', date: '$attendanceDate' } } },
-          { $group: { _id: '$_id.employeeId', count: { $sum: 1 } } },
-        ]),
+            {
+              $group: {
+                _id: { employeeId: '$employeeId', date: '$attendanceDate' },
+                minutes: {
+                  $sum: {
+                    $floor: { $divide: [{ $subtract: ['$checkOutTime', '$checkInTime'] }, 60_000] },
+                  },
+                },
+              },
+            },
+            {
+              $group: {
+                _id: '$_id.employeeId',
+                completedDays: { $sum: 1 },
+                workedMinutes: { $sum: '$minutes' },
+              },
+            },
+          ],
+        ),
         payrollLeave
           .find({ employeeId, date: dates })
           .select('employeeId date')
@@ -82,9 +111,10 @@ export function payrollRoutes(models: Models, config: Config, authenticated: Req
           .lean(),
       ]);
       const ratesByEmployee = new Map(rates.map(({ _id, ...value }) => [_id.toString(), value]));
-      const workByEmployee = new Map(worked.map(({ _id, count }) => [_id.toString(), count]));
+      const workByEmployee = new Map(worked.map(({ _id, ...totals }) => [_id.toString(), totals]));
       const leaveByEmployee = new Map<string, string[]>();
       for (const entry of leaveDays) {
+        if (isPayrollSunday(entry.date)) continue;
         const id = entry.employeeId.toString();
         const dates = leaveByEmployee.get(id) ?? [];
         dates.push(entry.date);
@@ -94,7 +124,10 @@ export function payrollRoutes(models: Models, config: Config, authenticated: Req
         .map(({ _id, fullName, employeeCode, department }) => {
           const id = _id.toString();
           const rate = ratesByEmployee.get(id) ?? null;
-          const completedDays = workByEmployee.get(id) ?? 0;
+          const { completedDays, workedMinutes } = workByEmployee.get(id) ?? {
+            completedDays: 0,
+            workedMinutes: 0,
+          };
           const unpaidLeave = leaveByEmployee.get(id) ?? [];
           return {
             id,
@@ -103,8 +136,9 @@ export function payrollRoutes(models: Models, config: Config, authenticated: Req
             department,
             rate,
             completedDays,
+            workedMinutes,
             unpaidLeave,
-            ...salary(rate, completedDays, unpaidLeave.length, query.divisor),
+            ...salary(rate, completedDays, unpaidLeave.length, workingDays),
           };
         })
         .sort(
@@ -114,7 +148,8 @@ export function payrollRoutes(models: Models, config: Config, authenticated: Req
       success(res, 'Salary preview retrieved', {
         rows,
         currentMonth: day.format(new Date()).slice(0, 7),
-      });
+        workingDays,
+      } satisfies PayrollPreview);
     }),
   );
 
@@ -139,6 +174,8 @@ export function payrollRoutes(models: Models, config: Config, authenticated: Req
     '/:id/leave',
     validateRequest({ params: employeeParams, body: leave }, async ({ params, body }, req, res) => {
       const employeeId = await employeeInScope(req, params.id);
+      if (isPayrollSunday(body.date))
+        throw new AppError(400, 'Sundays are excluded from monthly unpaid leave.');
       const effective = await payrollRates
         .findOne({ employeeId, effectiveMonth: { $lte: body.date.slice(0, 7) } })
         .sort({ effectiveMonth: -1 })

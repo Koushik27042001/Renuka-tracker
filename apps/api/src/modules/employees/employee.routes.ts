@@ -3,6 +3,8 @@ import { pipeline } from 'node:stream/promises';
 import { Router, type Request, type RequestHandler } from 'express';
 import {
   accountSetupInput,
+  csvCell,
+  employeeDirectoryColumns,
   employeeProfileInput,
   employeeProfilePatch,
   employeeStatusInput,
@@ -27,11 +29,7 @@ function actor(req: Request) {
   return { id: auth.sub, department: auth.role === 'ADMIN' ? req.authDepartment : undefined };
 }
 
-export function csvCell(value: unknown) {
-  const raw = String(value ?? '');
-  const safe = /^[\s\u0000-\u001f]*[=+\-@]|^[\t\r\n]/u.test(raw) ? "'" + raw : raw;
-  return '"' + safe.replaceAll('"', '""') + '"';
-}
+export { csvCell };
 
 // The cursor must be sorted by employee ID so only one employee's records are buffered.
 export async function* employeeCsvRows<T extends { employeeId: { toString(): string } }>(
@@ -96,19 +94,19 @@ export function employeeRoutes(service: Service, authenticate: RequestHandler) {
       res.type('text/csv').attachment('employees.csv');
       async function* rows() {
         try {
-          yield '\uFEFFEmployee Code,Full Name,Email,Phone,Department,Designation,Status,Joining Date,Birthday\r\n';
+          yield '\uFEFF' + employeeDirectoryColumns.join(',') + '\r\n';
           for await (const row of cursor) {
             yield (
               [
-                row.employeeCode,
                 row.fullName,
+                row.employeeCode,
                 row.email,
                 row.phone,
                 row.department,
                 row.designation,
-                row.status,
-                row.dateOfJoining?.toISOString().slice(0, 10),
-                row.birthday?.toISOString().slice(0, 10),
+                row.status[0] + row.status.slice(1).toLowerCase(),
+                row.dateOfJoining?.toISOString().slice(0, 10) ?? '—',
+                row.birthday?.toISOString().slice(0, 10) ?? '—',
               ]
                 .map(csvCell)
                 .join(',') + '\r\n'

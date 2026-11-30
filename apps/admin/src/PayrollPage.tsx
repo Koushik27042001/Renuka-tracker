@@ -1,7 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { PayRate, PayrollRow, WageType } from '@renuka/shared';
-import { authorized, data } from './api';
+import {
+  csvCell,
+  isPayrollSunday,
+  type PayRate,
+  type PayrollPreview,
+  type PayrollRow,
+  type WageType,
+} from '@renuka/shared';
+import { authorized, data, downloadFile } from './api';
 import { LoadError } from './EmployeesPage';
 
 const currentMonth = () =>
@@ -15,6 +22,47 @@ const currentMonth = () =>
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 const wageLabel = { DAILY: 'Daily wages', MONTHLY: 'Monthly salary' };
 const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
+const payrollColumns: [string, (row: PayrollRow) => string | number][] = [
+  ['Wage type', ({ rate }) => (rate ? wageLabel[rate.wageType] : 'Unassigned')],
+  ['Rate', ({ rate }) => (rate ? money.format(rate.ratePaise / 100) : '—')],
+  ['Completed days', ({ completedDays }) => completedDays],
+  [
+    'Total hours',
+    ({ workedMinutes }) =>
+      workedMinutes == null
+        ? '—'
+        : Math.floor(workedMinutes / 60) +
+          ' h ' +
+          String(workedMinutes % 60).padStart(2, '0') +
+          ' m',
+  ],
+  ['Unpaid leave days', (row) => (row.rate?.wageType === 'MONTHLY' ? row.unpaidLeave.length : '—')],
+  [
+    'Deduction',
+    ({ deductionPaise }) => (deductionPaise === null ? '—' : money.format(deductionPaise / 100)),
+  ],
+  [
+    'Estimated gross pay',
+    ({ payablePaise }) => (payablePaise === null ? 'Set a rate' : money.format(payablePaise / 100)),
+  ],
+];
+const payrollHeadings = ['Employee', ...payrollColumns.map(([label]) => label)];
+
+function downloadPayroll(rows: PayrollRow[], month: string) {
+  const lines = [
+    payrollHeadings,
+    ...rows.map((row) => [
+      [row.fullName, row.employeeCode, row.department].join(' · '),
+      ...payrollColumns.map(([, value]) => value(row)),
+    ]),
+  ];
+  downloadFile(
+    new Blob(['\uFEFF', lines.map((row) => row.map(csvCell).join(',')).join('\r\n'), '\r\n'], {
+      type: 'text/csv;charset=utf-8',
+    }),
+    'salary-' + month + '.csv',
+  );
+}
 
 async function changePayroll(path: string, method: string, body?: unknown) {
   return data(
@@ -31,6 +79,7 @@ function EmployeePaySettings({ row, month }: { row: PayrollRow; month: string })
   const [date, setDate] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const sunday = isPayrollSunday(date);
   const query = useQueryClient();
   const first = month + '-01';
   const end = new Date(first + 'T00:00:00Z');
@@ -76,7 +125,7 @@ function EmployeePaySettings({ row, month }: { row: PayrollRow; month: string })
   }
 
   function modifyLeave(leaveDate: string, remove = false) {
-    if (!leaveDate || busy) return;
+    if (!leaveDate || busy || (!remove && isPayrollSunday(leaveDate))) return;
     setNotice('');
     setError('');
     save.reset();
@@ -148,11 +197,12 @@ function EmployeePaySettings({ row, month }: { row: PayrollRow; month: string })
               />
             </label>
             <div className="row-actions">
-              <button className="secondary" disabled={busy || !date}>
+              <button className="secondary" disabled={busy || !date || sunday}>
                 Record unpaid leave
               </button>
             </div>
           </form>
+          {sunday && <p role="status">Sundays are excluded from unpaid leave.</p>}
           {row.unpaidLeave.length > 0 && (
             <ul className="holiday-list">
               {row.unpaidLeave.map((leaveDate) => (
@@ -185,20 +235,14 @@ function EmployeePaySettings({ row, month }: { row: PayrollRow; month: string })
 
 export function PayrollPage() {
   const [month, setMonth] = useState(currentMonth);
-  const [divisor, setDivisor] = useState('');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState('');
-  const days =
-    /^\d+$/.test(divisor) && Number(divisor) >= 1 && Number(divisor) <= 31 ? divisor : '';
   const payroll = useQuery({
-    queryKey: ['payroll', month, days, search],
+    queryKey: ['payroll', month, search],
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams({ month });
-      if (days) params.set('divisor', days);
       if (search.trim()) params.set('search', search.trim());
-      return data<{ rows: PayrollRow[]; currentMonth: string }>(
-        await authorized('/payroll?' + params, { signal }),
-      );
+      return data<PayrollPreview>(await authorized('/payroll?' + params, { signal }));
     },
   });
   const rows = payroll.data?.rows ?? [];
@@ -211,6 +255,14 @@ export function PayrollPage() {
           <h1>Salary</h1>
           <p>Review gross pay estimates for the selected month.</p>
         </div>
+        <button
+          className="secondary"
+          type="button"
+          disabled={!payroll.isSuccess || !rows.length}
+          onClick={() => downloadPayroll(rows, month)}
+        >
+          Export CSV
+        </button>
       </header>
       <section className="panel profile-panel">
         <div className="form-grid">
@@ -222,24 +274,8 @@ export function PayrollPage() {
               onChange={(event) => {
                 if (!monthPattern.test(event.target.value)) return;
                 setMonth(event.target.value);
-                setDivisor('');
               }}
             />
-          </label>
-          <label className="form-field">
-            Days used to calculate monthly leave deductions
-            <input
-              type="number"
-              min={1}
-              max={31}
-              step={1}
-              value={divisor}
-              onChange={(event) => setDivisor(event.target.value)}
-            />
-            <small>
-              Enter the number of days your company uses to divide monthly salary. Each unpaid leave
-              day deducts one share.
-            </small>
           </label>
           <label className="form-field">
             Find employee
@@ -251,9 +287,10 @@ export function PayrollPage() {
             />
           </label>
         </div>
-        {divisor && !days && (
-          <p className="error-text" role="alert">
-            Enter a whole number between 1 and 31.
+        {payroll.data && (
+          <p>
+            Monthly leave deductions use {payroll.data.workingDays} days this month, excluding
+            Sundays.
           </p>
         )}
         {payroll.data && month >= payroll.data.currentMonth && (
@@ -264,19 +301,10 @@ export function PayrollPage() {
         {payroll.isSuccess &&
           (rows.length ? (
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Salary estimates">
-              <table>
+              <table className="payroll-table">
                 <thead>
                   <tr>
-                    {[
-                      'Employee',
-                      'Wage type',
-                      'Rate',
-                      'Completed days',
-                      'Unpaid leave days',
-                      'Deduction',
-                      'Estimated gross pay',
-                      'Actions',
-                    ].map((label) => (
+                    {[...payrollHeadings, 'Actions'].map((label) => (
                       <th key={label} scope="col">
                         {label}
                       </th>
@@ -291,20 +319,9 @@ export function PayrollPage() {
                         <br />
                         {row.employeeCode} · {row.department}
                       </td>
-                      <td>{row.rate ? wageLabel[row.rate.wageType] : 'Unassigned'}</td>
-                      <td>{row.rate ? money.format(row.rate.ratePaise / 100) : '—'}</td>
-                      <td>{row.completedDays}</td>
-                      <td>{row.rate?.wageType === 'MONTHLY' ? row.unpaidLeave.length : '—'}</td>
-                      <td>
-                        {row.deductionPaise === null ? '—' : money.format(row.deductionPaise / 100)}
-                      </td>
-                      <td>
-                        {row.payablePaise === null
-                          ? row.rate
-                            ? 'Enter deduction days'
-                            : 'Set a rate'
-                          : money.format(row.payablePaise / 100)}
-                      </td>
+                      {payrollColumns.map(([label, value]) => (
+                        <td key={label}>{value(row)}</td>
+                      ))}
                       <td>
                         <button
                           className="secondary"

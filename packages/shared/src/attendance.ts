@@ -28,8 +28,10 @@ export type AttendanceSubmission = z.infer<typeof checkoutSubmission> & {
   checkInPlace?: CheckInPlace;
 };
 export type AttendanceStatus = z.infer<typeof attendanceStatus>;
+export type AttendanceAddressPrecision = 'street' | 'area';
 export type RecordedAttendanceLocation = AttendanceLocation & {
   address?: string;
+  addressPrecision?: AttendanceAddressPrecision;
   attribution?: string;
 };
 export type AttendanceRecord = {

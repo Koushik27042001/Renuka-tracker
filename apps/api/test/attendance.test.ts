@@ -110,12 +110,21 @@ it('atomically creates one active session and safely replays the same key', asyn
   await call('post', '/check-in', 'EMP0001')
     .send({ ...input, location: { ...input.location, latitude: 2 } })
     .expect(409);
+  await models.attendance.updateOne(
+    { _id: shiftId },
+    { $set: { checkInAddress: 'Old wrong street' } },
+  );
   await call('get', '/me/current', 'EMP0001')
     .expect(200)
     .expect(({ body }) =>
       expect(body.data.attendance).toMatchObject({
         id: shiftId,
-        checkInLocation: { latitude: 22.57, longitude: 88.36, address: '12 Market Street' },
+        checkInLocation: {
+          latitude: 22.57,
+          longitude: 88.36,
+          address: '12 Market Street',
+          addressPrecision: 'area',
+        },
       }),
     );
   expect((await models.attendance.findById(shiftId).lean())?.checkInAddress).toBe(
@@ -326,26 +335,66 @@ it('calculates distinct daily workdays and monthly deductions from recorded unpa
     checkInFingerprint: 'payroll-fixture',
   };
   await models.attendance.insertMany([
-    ...[1, 2].map(() => ({
+    {
       ...shift,
       checkInKey: randomUUID(),
       attendanceDate: period + '-07',
       checkOutTime,
       status: 'CHECKED_OUT',
-    })),
+    },
+    {
+      ...shift,
+      checkInKey: randomUUID(),
+      attendanceDate: period + '-07',
+      checkInTime: new Date(period + '-07T09:00:00Z'),
+      checkInCapturedAt: new Date(period + '-07T09:00:00Z'),
+      checkOutTime: new Date(period + '-07T11:15:00Z'),
+      status: 'CHECKED_OUT',
+    },
     { ...shift, checkInKey: randomUUID(), attendanceDate: period + '-08', status: 'INCOMPLETE' },
+    {
+      ...shift,
+      checkInKey: randomUUID(),
+      attendanceDate: period + '-13',
+      checkInTime: new Date(period + '-13T03:30:00Z'),
+      checkInCapturedAt: new Date(period + '-13T03:30:00Z'),
+      checkOutTime: new Date(period + '-13T08:30:00Z'),
+      status: 'CHECKED_OUT',
+    },
   ]);
-  const preview = async (divisor = '') =>
-    (await api('get', '?month=' + period + divisor).expect(200)).body.data.rows;
+  const preview = async () => {
+    const response = await api('get', '?month=' + period).expect(200);
+    expect(response.body.data.workingDays).toBe(26);
+    return response.body.data.rows;
+  };
   const initial = await preview();
   expect(initial).toContainEqual(
-    expect.objectContaining({ id: daily, completedDays: 1, payablePaise: 75_050 }),
+    expect.objectContaining({
+      id: daily,
+      completedDays: 2,
+      workedMinutes: 735,
+      payablePaise: 150_100,
+    }),
   );
   expect(initial).toContainEqual(
-    expect.objectContaining({ id: monthly, completedDays: 0, payablePaise: 3_000_000 }),
+    expect.objectContaining({
+      id: monthly,
+      completedDays: 0,
+      workedMinutes: 0,
+      payablePaise: 3_000_000,
+    }),
   );
   expect(initial.map(({ id }: { id: string }) => id)).not.toContain(outside);
   const date = period + '-09';
+  const sunday = period + '-13';
+  await api('post', '/' + monthly + '/leave')
+    .send({ date: sunday })
+    .expect(400);
+  await models.payrollLeave.create({
+    _id: monthly + ':' + sunday,
+    employeeId: monthly,
+    date: sunday,
+  });
   await api('post', '/' + daily + '/leave')
     .send({ date })
     .expect(409);
@@ -356,19 +405,19 @@ it('calculates distinct daily workdays and monthly deductions from recorded unpa
     .send({ date })
     .expect(200);
   expect(await preview()).toContainEqual(
-    expect.objectContaining({ id: monthly, unpaidLeave: [date], payablePaise: null }),
-  );
-  expect(await preview('&divisor=30')).toContainEqual(
     expect.objectContaining({
       id: monthly,
       unpaidLeave: [date],
       completedDays: 0,
-      deductionPaise: 100_000,
-      payablePaise: 2_900_000,
+      deductionPaise: 115_385,
+      payablePaise: 2_884_615,
     }),
   );
   await api('delete', '/' + monthly + '/leave/' + date).expect(200);
   expect(await preview()).toContainEqual(
     expect.objectContaining({ id: monthly, unpaidLeave: [], payablePaise: 3_000_000 }),
   );
+  await api('get', '?month=2026-11')
+    .expect(200)
+    .expect(({ body }) => expect(body.data.workingDays).toBe(25));
 });

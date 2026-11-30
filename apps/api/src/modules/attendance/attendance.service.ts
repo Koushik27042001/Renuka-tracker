@@ -61,6 +61,7 @@ export function attendanceService(
     accuracy?: number | null,
     captured?: Date | null,
     address?: string | null,
+    precision?: RecordedAttendanceLocation['addressPrecision'] | null,
   ): RecordedAttendanceLocation | undefined {
     if (!point || accuracy == null || !captured) return;
     return {
@@ -68,7 +69,9 @@ export function attendanceService(
       latitude: point.coordinates[1],
       accuracy,
       capturedAt: captured.toISOString(),
-      ...(address ? { address, attribution: config.GEOCODING_ATTRIBUTION } : {}),
+      ...(address && precision
+        ? { address, addressPrecision: precision, attribution: config.GEOCODING_ATTRIBUTION }
+        : {}),
     };
   }
   function serialize(
@@ -96,12 +99,14 @@ export function attendanceService(
               row.checkInAccuracy,
               row.checkInCapturedAt,
               row.checkInAddress,
+              row.checkInAddressPrecision,
             ),
             checkOutLocation: fix(
               row.checkOutLocation,
               row.checkOutAccuracy,
               row.checkOutCapturedAt,
               row.checkOutAddress,
+              row.checkOutAddressPrecision,
             ),
           }
         : {}),
@@ -118,12 +123,15 @@ export function attendanceService(
           location.latitude,
           location.longitude,
           location.accuracy,
+          'attendance',
         ).catch(() => null);
         const address = result?.address;
         if (!address) return {};
+        const precision = result?.precision ?? 'area';
         location.address = address;
+        location.addressPrecision = precision;
         location.attribution = config.GEOCODING_ATTRIBUTION;
-        return { [`${action}Address`]: address };
+        return { [`${action}Address`]: address, [`${action}AddressPrecision`]: precision };
       }),
     );
     const updates = Object.assign({}, ...addresses);

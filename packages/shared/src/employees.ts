@@ -1,6 +1,17 @@
 import { z } from 'zod';
 
 export const employeeStatuses = ['ACTIVE', 'INACTIVE', 'SUSPENDED'] as const;
+export const employeeDirectoryColumns = [
+  'Employee',
+  'Employee ID',
+  'Email',
+  'Phone',
+  'Department',
+  'Designation',
+  'Status',
+  'Joined',
+  'Birthday',
+] as const;
 export const employeeStatus = z.enum(employeeStatuses);
 const label = z.string().trim().min(1).max(120);
 const joiningDate = z.union([z.iso.date(), z.literal('')]);

@@ -136,6 +136,17 @@ export async function authorized(path: string, options: RequestInit = {}) {
   }
 }
 
+export function downloadFile(file: Blob, filename: string) {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export type Filters = {
   search?: string;
   department?: string;
@@ -206,16 +217,10 @@ export const employeeApi = {
       await authorized('/employees/' + id + '/audit-logs?page=' + page + '&limit=10', { signal }),
     ),
   export: async (filters: Filters) => {
-    const url = URL.createObjectURL(
+    downloadFile(
       await (await authorized('/employees/export' + query(filters))).blob(),
+      'employees.csv',
     );
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'employees.csv';
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 };
 export async function setupAccount(token: string, password: string) {

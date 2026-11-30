@@ -752,3 +752,9 @@ button.holiday-day[aria-pressed='true'] {
   align-items: center;
   gap: 12px;
 }
+
+.payroll-table :is(th, td):nth-child(n + 3):nth-child(-n + 8) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
