@@ -19,7 +19,7 @@ import {
 import { syncOfflineDrafts } from './offlineSync';
 import { EvidenceImage } from './visits';
 import { notifyOfflineQueueChanged, onOfflineQueueChanged } from './offlineQueueEvents';
-import { colors } from './theme';
+import { colors, homeColors } from './theme';
 import { uniqueId } from './requestId';
 
 let syncFlight: Promise<void> | undefined;
@@ -293,13 +293,17 @@ export function OfflineQueue({
               ['notes', 'Next Action (optional)', 1000],
             ] as const
           ).map(([field, label, maxLength]) => {
+            const required = field !== 'remarks' && field !== 'notes';
             return (
               <View key={field}>
-                <Text style={styles.muted}>{label}</Text>
+                <Text style={styles.muted}>
+                  {label}
+                  {required && <Text style={{ color: homeColors.red }}> *</Text>}
+                </Text>
                 <TextInput
                   style={styles.input}
                   placeholder={label}
-                  accessibilityLabel={label}
+                  accessibilityLabel={required ? label + ', required' : label}
                   value={form[field]}
                   maxLength={maxLength}
                   placeholderTextColor={colors.muted}

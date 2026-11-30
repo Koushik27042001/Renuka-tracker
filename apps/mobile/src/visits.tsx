@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { colors } from './theme';
+import { colors, homeColors } from './theme';
 import {
   ActivityIndicator,
   Alert,
@@ -110,14 +110,22 @@ const fields = [
   ['notes', 'Next Action (optional)', 'Enter the next step', 1000, true],
 ] as const;
 
-function VisitField({ label, multiline, ...props }: TextInputProps & { label: string }) {
+function VisitField({
+  label,
+  multiline,
+  required,
+  ...props
+}: TextInputProps & { label: string; required?: boolean }) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={visitStyles.field}>
-      <Text style={visitStyles.fieldLabel}>{label}</Text>
+      <Text style={visitStyles.fieldLabel}>
+        {label}
+        {required && <Text style={{ color: homeColors.red }}> *</Text>}
+      </Text>
       <TextInput
         {...props}
-        accessibilityLabel={label}
+        accessibilityLabel={required ? label + ', required' : label}
         placeholderTextColor={colors.muted}
         multiline={multiline}
         onFocus={() => setFocused(true)}
@@ -423,6 +431,7 @@ export function VisitDraft({
               <VisitField
                 key={name}
                 label={label}
+                required={name !== 'remarks' && name !== 'notes'}
                 placeholder={placeholder}
                 maxLength={maxLength}
                 multiline={multiline}
