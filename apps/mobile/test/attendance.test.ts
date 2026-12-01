@@ -208,10 +208,44 @@ it('refreshes a captured location before it can expire in transit', async () => 
   await expect(locationForConfirmation(fresh, limits, recapture)).resolves.toBe(fresh);
   expect(recapture).not.toHaveBeenCalled();
 
-  const aging = { ...fresh, capturedAt: new Date(now - 28_000).toISOString() };
+  const aging = { ...fresh, capturedAt: new Date(now - 16_000).toISOString() };
   await expect(locationForConfirmation(aging, limits, recapture)).resolves.toBe(fresh);
   expect(recapture).toHaveBeenCalledOnce();
-  expect(attendanceCaptureLimits(limits)).toEqual({ ...limits, maximumAgeSeconds: 27 });
+  await expect(
+    locationForConfirmation({ ...fresh, accuracy: 70 }, limits, recapture),
+  ).resolves.toBe(fresh);
+  expect(recapture).toHaveBeenCalledTimes(2);
+  expect(attendanceCaptureLimits({ ...limits, preferredAccuracy: 50 })).toEqual({
+    preferredAccuracy: 20,
+    maximumAccuracy: 35,
+    maximumAgeSeconds: 15,
+  });
+});
+
+it('starts attendance capture in high accuracy and rejects coarse or cached readings', async () => {
+  const options = { requirePreciseFix: true };
+  const attendanceLimits = attendanceCaptureLimits(limits);
+  bridge.position.mockResolvedValueOnce({ ...fallbackFix, timestamp: Date.now() });
+  await expect(
+    captureForegroundLocation(attendanceLimits, undefined, options),
+  ).resolves.toMatchObject({ accuracy: 18 });
+  expect(bridge.position).toHaveBeenCalledExactlyOnceWith(expect.any(Number), true, 35_000, 20);
+
+  bridge.position.mockResolvedValueOnce({
+    coords: { ...fallbackFix.coords, accuracy: 60 },
+    timestamp: Date.now(),
+  });
+  bridge.cached.mockResolvedValueOnce([{ ...fallbackFix, timestamp: Date.now() }]);
+  await expect(captureForegroundLocation(attendanceLimits, undefined, options)).rejects.toThrow(
+    'accuracy is too low',
+  );
+  expect(bridge.cached).not.toHaveBeenCalled();
+
+  bridge.permissions.mockResolvedValueOnce({ fine: 'denied', coarse: 'granted' });
+  await expect(captureForegroundLocation(attendanceLimits, undefined, options)).rejects.toThrow(
+    'Precise location',
+  );
+  expect(bridge.position).toHaveBeenCalledTimes(2);
 });
 
 it('recognizes explicit location expiry without retrying other validation errors', async () => {

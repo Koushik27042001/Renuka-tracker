@@ -57,6 +57,8 @@ it('loads server counts and rows, filters, searches, paginates and exports witho
   mount();
   expect(screen.getByText('Loading attendance')).toBeTruthy();
   expect(await screen.findByText('Ravi Worker')).toBeTruthy();
+  expect(screen.getByRole('columnheader', { name: 'Check-in place' })).toBeTruthy();
+  expect(screen.getByRole('cell', { name: 'Not recorded' })).toBeTruthy();
   expect(await screen.findByText('77')).toBeTruthy();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Ravi' } });
   await waitFor(() => expect(list.mock.calls.at(-1)?.[0].search).toBe('Ravi'));
@@ -85,6 +87,7 @@ it('loads server counts and rows, filters, searches, paginates and exports witho
 it('renders GPS details only on the detail route and includes the captured map point', async () => {
   vi.spyOn(attendanceApi, 'detail').mockResolvedValue({
     ...shift,
+    checkInPlace: 'Office',
     checkInLocation: {
       latitude: 22.57,
       longitude: 88.36,
@@ -94,6 +97,7 @@ it('renders GPS details only on the detail route and includes the captured map p
   });
   mount('/attendance/' + shift.id);
   expect(await screen.findByText(/22.570000, 88.360000/)).toBeTruthy();
+  expect(screen.getByText('Check-in place Office')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Open in Maps' }).getAttribute('href')).toContain(
     '22.57%2C88.36',
   );

@@ -6,7 +6,12 @@ type Limits = CurrentAttendance['limits'];
 
 export function attendanceCaptureLimits(limits: Limits): Limits {
   // Leave time for the request to reach the server before the fix expires.
-  return { ...limits, maximumAgeSeconds: Math.max(1, limits.maximumAgeSeconds - 3) };
+  const maximumAccuracy = Math.min(limits.maximumAccuracy, 35);
+  return {
+    preferredAccuracy: Math.min(limits.preferredAccuracy, maximumAccuracy, 20),
+    maximumAccuracy,
+    maximumAgeSeconds: Math.max(1, Math.min(15, limits.maximumAgeSeconds - 3)),
+  };
 }
 
 export function isExpiredLocationResponse(error: unknown) {
@@ -24,8 +29,9 @@ export async function locationForConfirmation(
   limits: Limits,
   recapture: () => Promise<AttendanceLocation>,
 ) {
-  const { maximumAgeSeconds } = attendanceCaptureLimits(limits);
-  return isFreshLocation(Date.parse(location.capturedAt), maximumAgeSeconds)
+  const { maximumAgeSeconds, maximumAccuracy } = attendanceCaptureLimits(limits);
+  return location.accuracy <= maximumAccuracy &&
+    isFreshLocation(Date.parse(location.capturedAt), maximumAgeSeconds)
     ? location
     : recapture();
 }

@@ -26,7 +26,9 @@ import com.facebook.react.uimanager.ViewManager
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.ResolvableApiException
 import com.google.android.gms.location.CurrentLocationRequest
+import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.LocationSettingsRequest
 import com.google.android.gms.location.Priority
@@ -130,43 +132,58 @@ class ForegroundLocationModule(private val context: ReactApplicationContext) :
         return@post
       }
       val deadline = SystemClock.elapsedRealtime() + timeout
+      val startedAt = SystemClock.elapsedRealtimeNanos()
       val token = CancellationTokenSource()
       var listener: LocationListener? = null
-      var best: Location? = null
-      var provider = "fused"
+      var stopFused: (() -> Unit)? = null
+      val readings = mutableListOf<Pair<Location, String>>()
       lateinit var timer: Runnable
-      fun finish(location: Location?, error: String) {
+      fun finish(location: Location?, provider: String = "android", error: String = "timeout") {
         if (!requests.containsKey(id)) return
         requests[id]?.invoke(false)
         if (location == null) promise.reject(error, "Location acquisition ended.")
         else promise.resolve(toPosition(location, provider))
       }
-      timer = Runnable { finish(best, "timeout") }
+      fun offer(location: Location, provider: String) {
+        if (!requests.containsKey(id) || location.elapsedRealtimeNanos < startedAt ||
+          !location.hasAccuracy() || !location.accuracy.isFinite() || location.accuracy <= 0
+        ) return
+        val agreesWithRecentFix = !high || readings.any { (previous, _) ->
+          val interval = location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos
+          interval in 750_000_000L..8_000_000_000L &&
+            previous.accuracy <= target && location.distanceTo(previous) <= target
+        }
+        readings.add(location to provider)
+        if (location.accuracy <= target && agreesWithRecentFix) finish(location, provider)
+      }
+      timer = Runnable {
+        val earliest = SystemClock.elapsedRealtimeNanos() - 10_000_000_000L
+        val best = readings.asSequence()
+          .filter { it.first.elapsedRealtimeNanos >= earliest }
+          .minWithOrNull(compareBy({ it.first.accuracy }, { -it.first.elapsedRealtimeNanos }))
+        finish(best?.first, best?.second ?: "android")
+      }
       requests[id] = { cancelled ->
         requests.remove(id)
         handler.removeCallbacks(timer)
         token.cancel()
+        stopFused?.invoke()
         listener?.let { manager.removeUpdates(it) }
         if (cancelled) promise.reject("cancelled", "Location acquisition was cancelled.")
       }
       handler.postDelayed(timer, timeout.toLong())
 
-      fun startPlatform(fusedError: String) {
-        if (!requests.containsKey(id) || SystemClock.elapsedRealtime() >= deadline) return
-        provider = "android"
-        val startedAt = SystemClock.elapsedRealtimeNanos()
+      fun startPlatform(): Boolean {
+        if (!requests.containsKey(id) || SystemClock.elapsedRealtime() >= deadline) return false
+        if (listener != null) return true
         val update = object : LocationListener {
           override fun onLocationChanged(location: Location) {
-            if (location.elapsedRealtimeNanos >= startedAt && location.hasAccuracy() && location.accuracy > 0) {
-              if (best == null || location.accuracy <= best!!.accuracy) best = location
-              if (location.accuracy <= target) finish(location, "timeout")
-            }
+            offer(location, location.provider ?: "android")
           }
           override fun onProviderEnabled(provider: String) = Unit
           override fun onProviderDisabled(provider: String) = Unit
           override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
         }
-        listener = update
         val candidates = if (high) listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
           else listOf(LocationManager.NETWORK_PROVIDER)
         var registered = false
@@ -182,28 +199,53 @@ class ForegroundLocationModule(private val context: ReactApplicationContext) :
             // Some Android devices do not expose a network provider.
           }
         }
-        if (!registered) {
-          finish(null, if (high) fusedError else "network_unavailable")
-        }
+        if (registered) listener = update
+        return registered
       }
 
       if (!hasPlayServices()) {
-        startPlatform("play_services_unavailable")
+        if (!startPlatform()) finish(null, error = "play_services_unavailable")
         return@post
       }
       try {
+        val fused = LocationServices.getFusedLocationProviderClient(context)
+        if (high) {
+          startPlatform()
+          val callback = object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) {
+              result.locations.forEach { offer(it, "fused") }
+            }
+          }
+          val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
+            .setMaxUpdateAgeMillis(0)
+            .setDurationMillis(timeout.toLong())
+            .setWaitForAccurateLocation(true)
+            .build()
+          stopFused = { fused.removeLocationUpdates(callback) }
+          fused.requestLocationUpdates(request, callback, Looper.getMainLooper())
+            .addOnSuccessListener {
+              if (!requests.containsKey(id)) fused.removeLocationUpdates(callback)
+            }
+            .addOnFailureListener {
+              if (!startPlatform()) finish(null, error = "provider_failure")
+            }
+          return@post
+        }
         val request = CurrentLocationRequest.Builder()
-          .setPriority(if (high) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY)
+          .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
           .setMaxUpdateAgeMillis(0)
           .setDurationMillis(timeout.toLong())
           .build()
-        LocationServices.getFusedLocationProviderClient(context).getCurrentLocation(request, token.token)
+        fused.getCurrentLocation(request, token.token)
           .addOnSuccessListener { location ->
-            if (location == null) finish(null, "timeout") else finish(location, "timeout")
+            if (location != null) finish(location, "fused")
+            else if (!startPlatform()) finish(null)
           }
-          .addOnFailureListener { startPlatform("provider_failure") }
+          .addOnFailureListener {
+            if (!startPlatform()) finish(null, error = "provider_failure")
+          }
       } catch (_: SecurityException) {
-        finish(null, "permission")
+        if (!startPlatform()) finish(null, error = "permission")
       }
     }
   }

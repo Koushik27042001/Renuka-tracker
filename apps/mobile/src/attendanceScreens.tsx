@@ -393,6 +393,7 @@ export function ShiftScreen(
     locationRequest.current = request;
     try {
       const result = await captureForegroundLocation(attendanceCaptureLimits(limits), undefined, {
+        requirePreciseFix: true,
         signal: request.signal,
         onProgress: setLocationProgress,
       });
@@ -524,7 +525,7 @@ export function ShiftScreen(
               <Text style={styles.muted}>
                 Location captured · Accuracy ±{Math.round(fix.accuracy)} m
               </Text>
-              {fix.accuracy > limits.preferredAccuracy && (
+              {fix.accuracy > attendanceCaptureLimits(limits).preferredAccuracy && (
                 <Text style={styles.muted}>You can capture again for a more precise reading.</Text>
               )}
             </View>

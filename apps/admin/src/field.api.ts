@@ -74,6 +74,10 @@ const query = (filters: FieldFilters & { report?: string }) => {
   }
   return '?' + params.toString();
 };
+function visitQuery(filters: FieldFilters) {
+  const { interval, ...visitFilters } = filters;
+  return query(visitFilters);
+}
 async function csv(path: string, name: string) {
   const response = await authorized(path);
   const url = URL.createObjectURL(await response.blob());
@@ -88,10 +92,10 @@ async function csv(path: string, name: string) {
 const id = (value: string) => encodeURIComponent(value);
 export const fieldApi = {
   list: async (filters: FieldFilters, signal?: AbortSignal) =>
-    data<VisitPage>(await authorized('/visits' + query(filters), { signal })),
+    data<VisitPage>(await authorized('/visits' + visitQuery(filters), { signal })),
   stats: async (filters: FieldFilters, signal?: AbortSignal) =>
     data<{ total: number; pending: number; approved: number; rejected: number }>(
-      await authorized('/visits/stats' + query(filters), { signal }),
+      await authorized('/visits/stats' + visitQuery(filters), { signal }),
     ),
   detail: async (visitId: string, signal?: AbortSignal) =>
     data<{ visit: Visit }>(await authorized('/visits/' + id(visitId), { signal })).then(
@@ -110,7 +114,7 @@ export const fieldApi = {
     data<{ matches: boolean }>(
       await authorized('/evidence/' + id(evidenceId) + '/verify-integrity', { method: 'POST' }),
     ),
-  export: (filters: FieldFilters) => csv('/visits/export' + query(filters), 'field-visits.csv'),
+  export: (filters: FieldFilters) => csv('/visits/export' + visitQuery(filters), 'field-visits.csv'),
 };
 export const analyticsApi = {
   overview: async (f: FieldFilters, signal?: AbortSignal) =>

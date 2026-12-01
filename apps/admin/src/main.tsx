@@ -23,7 +23,6 @@ import { Protected, SessionProvider, useSession } from './session';
 import { HolidayCalendar } from './HolidayCalendar';
 import { PayrollPage } from './PayrollPage';
 import { AttendancePage, AttendanceDetails } from './AttendancePage';
-import renukaLogo from '../../mobile/assets/cropped-LogoRenuka.jpg';
 
 import './styles.css';
 const FieldVisitDetails = lazy(() =>
@@ -72,9 +71,11 @@ function Layout() {
     <div className="shell">
       <aside className="sidebar">
         <Link to="/" className="brand">
-          <img className="brand-icon" src={renukaLogo} alt="" />
+          <span className="brand-icon" aria-hidden="true">
+            RSS
+          </span>
           <span>
-            Renuka Tracker<small>Admin workspace</small>
+            RSS HRMS Desk<small>Admin workspace</small>
           </span>
         </Link>
         <nav aria-label="Main navigation">

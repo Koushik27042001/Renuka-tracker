@@ -243,6 +243,7 @@ export function AttendancePage() {
                     'Department',
                     'Date',
                     'Check-in',
+                    'Check-in place',
                     'Checkout',
                     'Working time',
                     'Status',
@@ -261,10 +262,8 @@ export function AttendancePage() {
                     <td>{row.employee?.fullName}</td>
                     <td>{row.employee?.department}</td>
                     <td>{row.attendanceDate}</td>
-                    <td>
-                      {time(row.checkInTime, row.timezone)}
-                      {row.checkInPlace ? ' · ' + row.checkInPlace : ''}
-                    </td>
+                    <td>{time(row.checkInTime, row.timezone)}</td>
+                    <td>{row.checkInPlace || 'Not recorded'}</td>
                     <td>{time(row.checkOutTime, row.timezone)}</td>
                     <td>{duration(row.workingMinutes)}</td>
                     <td>{badge(row.status)}</td>
@@ -404,6 +403,7 @@ export function AttendanceDetails() {
               {duration(record.workingMinutes)}
             </p>
             <p>Record {record.id}</p>
+            <p>Check-in place {record.checkInPlace || 'Not recorded'}</p>
           </section>
           <div className="future-grid">
             <Location

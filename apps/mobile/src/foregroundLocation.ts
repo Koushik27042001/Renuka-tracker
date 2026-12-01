@@ -26,6 +26,7 @@ type AndroidLocation = {
 type CaptureOptions = {
   signal?: AbortSignal;
   onProgress?: (message: string) => void;
+  requirePreciseFix?: boolean;
 };
 const android =
   Platform.OS === 'android'
@@ -45,7 +46,14 @@ export function isFreshLocation(timestamp: number, maximumAgeSeconds: number, no
   return Number.isFinite(age) && age >= -5000 && age <= maximumAgeSeconds * 1000;
 }
 
-function iosPosition(high: boolean, timeout: number, target: number) {
+function iosPosition(
+  high: boolean,
+  timeout: number,
+  target: number,
+  maxAge: number,
+  requirePreciseFix: boolean,
+) {
+  const startedAt = Date.now();
   let watch: number | undefined;
   let best: Position | undefined;
   let timer: ReturnType<typeof setTimeout>;
@@ -56,7 +64,18 @@ function iosPosition(high: boolean, timeout: number, target: number) {
     }, timeout);
     watch = Geolocation.watchPosition(
       (position) => {
-        if (!best || position.coords.accuracy <= best.coords.accuracy) best = position;
+        if (
+          !(position.coords.accuracy > 0) ||
+          !isFreshLocation(position.timestamp, maxAge) ||
+          (requirePreciseFix && position.timestamp < startedAt)
+        )
+          return;
+        if (
+          !best ||
+          position.coords.accuracy <= best.coords.accuracy ||
+          position.timestamp - best.timestamp > 10_000
+        )
+          best = position;
         if (position.coords.accuracy <= target) resolve(position);
       },
       (error) => reject(new LocationError(error.code === 1 ? 'permission' : 'provider_failure')),
@@ -80,7 +99,7 @@ function iosPosition(high: boolean, timeout: number, target: number) {
 export async function captureForegroundLocation(
   limits: Limits,
   onMocked?: (mocked: boolean) => void,
-  { signal, onProgress }: CaptureOptions = {},
+  { signal, onProgress, requirePreciseFix = false }: CaptureOptions = {},
 ): Promise<AttendanceLocation> {
   const checkActive = () => {
     if (signal?.aborted || AppState.currentState !== 'active') throw cancelled();
@@ -91,6 +110,8 @@ export async function captureForegroundLocation(
   onProgress?.('Checking location permission');
   const permission = await requestLocationPermission();
   if (signal?.aborted) throw cancelled();
+  if (requirePreciseFix && permission === 'approximate')
+    throw new Error('Turn on Precise location in Settings to check in or check out.');
   if (Platform.OS === 'android' && !android)
     throw new Error('The Android location provider is unavailable in this build.');
   if (android && !(await android.ensureEnabled()))
@@ -179,7 +200,7 @@ export async function captureForegroundLocation(
           result: android.capture(id, high, timeout, target),
           cancel: () => android.cancel(id),
         }
-      : iosPosition(high, timeout, target);
+      : iosPosition(high, timeout, target, maxAge, requirePreciseFix);
     try {
       const position = await awaitAttempt(request.result, timeout + 1000);
       candidates.push(position);
@@ -201,19 +222,21 @@ export async function captureForegroundLocation(
 
   try {
     onProgress?.(
-      android?.hasFusedProvider === false
-        ? 'Trying Android location providers'
-        : 'Capturing current location',
+      requirePreciseFix
+        ? 'Waiting for a precise GPS reading'
+        : android?.hasFusedProvider === false
+          ? 'Trying Android location providers'
+          : 'Capturing current location',
     );
-    await attempt(false, 15_000);
+    await attempt(requirePreciseFix, requirePreciseFix ? 35_000 : 15_000);
     let best = select();
-    if (!best || best.location.accuracy > target) {
+    if (!requirePreciseFix && (!best || best.location.accuracy > target)) {
       retry++;
       onProgress?.('Improving location accuracy');
       await attempt(true, 35_000);
       best = select();
     }
-    if (!best && android) {
+    if (!best && android && !requirePreciseFix) {
       retry++;
       const startedAt = Date.now();
       onProgress?.('Checking recent location readings');
@@ -246,7 +269,9 @@ export async function captureForegroundLocation(
     if (lastError === 'network_unavailable' || lastError === 'provider_failure')
       throw new Error('The phone’s location providers could not obtain a reading. Retry location.');
     throw new Error(
-      'Location timed out after two attempts. Retry location from an area with better signal.',
+      requirePreciseFix
+        ? 'Could not get a fresh precise GPS reading. Try near a window or outdoors, then retry.'
+        : 'Location timed out after two attempts. Retry location from an area with better signal.',
     );
   } finally {
     foreground.remove();

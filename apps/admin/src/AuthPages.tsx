@@ -1,8 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import renukaLogo from '../../mobile/assets/cropped-LogoRenuka.jpg';
 import { setupAccount, signIn } from './api';
 import { useSession } from './session';
+
+function AuthBrand() {
+  return (
+    <div className="auth-brand">
+      <span className="brand-icon" aria-hidden="true">
+        RSS
+      </span>
+      <strong>RSS HRMS Desk</strong>
+    </div>
+  );
+}
 
 export function Login() {
   const user = useSession();
@@ -32,7 +42,7 @@ export function Login() {
   return (
     <main className="auth-page">
       <form className="panel auth-card" onSubmit={submit}>
-        <img className="brand-icon" src={renukaLogo} alt="Renuka Safety Solutions" />
+        <AuthBrand />
         <h1>Admin sign in</h1>
         <label>
           Email or employee code
@@ -92,7 +102,7 @@ export function AccountSetup() {
   return (
     <main className="auth-page">
       <form className="panel auth-card" onSubmit={submit}>
-        <img className="brand-icon" src={renukaLogo} alt="Renuka Safety Solutions" />
+        <AuthBrand />
         <h1>Set your password</h1>
         {success ? (
           <p role="status">Password set. You can now sign in to the employee app.</p>

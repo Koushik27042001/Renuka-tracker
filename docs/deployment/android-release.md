@@ -26,4 +26,10 @@ Pop-Location
 
 Compare the reported signing fingerprint with the approved certificate. Verify package `com.renukatracker`, expected version and absence of debuggable and background location declarations. Inspect the bundled API origin and run the APK without Metro. Upload after operator authorization. Use the existing version and download-page configuration to publish the checksum, release date and approved private HTTPS link.
 
+## Verify attendance location on a phone
+
+Open the app’s Android location permissions and enable **Use precise location**. With the signed update installed, check in at a known location, then check out at a second known location. Open the saved check-in and checkout points in Maps and compare them with where the phone was at each confirmation. Check the reported accuracy for both records.
+
+Attendance capture aims for a reading of 20 metres or better and accepts a reading up to 35 metres, subject to any tighter API limit. It refreshes readings older than 15 seconds before confirmation. With only approximate permission, the app prompts for precise access before starting capture.
+
 iOS requires a macOS environment, Xcode, CocoaPods, Apple signing and provisioning access, and a physical iPhone. Follow the [mobile update runbook](../operations/mobile-updates.md) for archive and approved distribution.

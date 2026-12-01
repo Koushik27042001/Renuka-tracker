@@ -110,16 +110,30 @@ export async function signOut() {
   sessionVersion++;
   setGrant(null);
 }
-export async function authorized(path: string, options: RequestInit = {}) {
-  const before = grant;
-  const version = sessionVersion;
+function expiresSoon(token: string) {
   try {
-    return await send(path, options, before?.accessToken);
+    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const { exp } = JSON.parse(atob(payload)) as { exp?: number };
+    return typeof exp === 'number' && exp * 1000 <= Date.now() + 30_000;
+  } catch {
+    return false;
+  }
+}
+
+export async function authorized(path: string, options: RequestInit = {}) {
+  const version = sessionVersion;
+  options.signal?.throwIfAborted();
+  if (grant && expiresSoon(grant.accessToken)) await restoreSession();
+  else if (!grant && refreshFlight) await refreshFlight;
+  options.signal?.throwIfAborted();
+  const before = grant;
+  if (!before || version !== sessionVersion) throw new ApiError(401, 'Sign in to continue.');
+  try {
+    return await send(path, options, before.accessToken);
   } catch (error) {
     if (
       !(error instanceof ApiError) ||
       error.status !== 401 ||
-      !before ||
       version !== sessionVersion
     )
       throw error;
