@@ -23,6 +23,7 @@ import { Protected, SessionProvider, useSession } from './session';
 import { HolidayCalendar } from './HolidayCalendar';
 import { PayrollPage } from './PayrollPage';
 import { AttendancePage, AttendanceDetails } from './AttendancePage';
+import rssLogo from '../../mobile/assets/cropped-LogoRenuka.jpg';
 
 import './styles.css';
 const FieldVisitDetails = lazy(() =>
@@ -71,9 +72,7 @@ function Layout() {
     <div className="shell">
       <aside className="sidebar">
         <Link to="/" className="brand">
-          <span className="brand-icon" aria-hidden="true">
-            RSS
-          </span>
+          <img className="sidebar-logo" src={rssLogo} alt="" width={60} height={46} />
           <span>
             RSS HRMS Desk<small>Admin workspace</small>
           </span>
