@@ -4,6 +4,7 @@ import type {
   AttendanceLocation,
   AttendanceRecord,
   AttendanceSubmission,
+  CheckInSubmission,
   RecordedAttendanceLocation,
 } from '@renuka/shared';
 import type { reverseGeocoder } from '../../integrations/geocoding.js';
@@ -118,7 +119,7 @@ export function attendanceService(
     const addresses = await Promise.all(
       (['checkIn', 'checkOut'] as const).map(async (action) => {
         const location = record[`${action}Location`];
-        if (!location || location.address) return {};
+        if (!location) return {};
         const result = await geocode(
           location.latitude,
           location.longitude,
@@ -128,6 +129,7 @@ export function attendanceService(
         const address = result?.address;
         if (!address) return {};
         const precision = result?.precision ?? 'area';
+        if (location.address === address && location.addressPrecision === precision) return {};
         location.address = address;
         location.addressPrecision = precision;
         location.attribution = config.GEOCODING_ATTRIBUTION;
@@ -269,7 +271,7 @@ export function attendanceService(
     };
   }
   return {
-    async checkIn(employeeId: string, input: AttendanceSubmission, context: AuditContext) {
+    async checkIn(employeeId: string, input: CheckInSubmission, context: AuditContext) {
       const now = clock();
       const prior = await existing('checkIn', employeeId, input, context, now);
       if (prior) return { attendance: prior, replayed: true };

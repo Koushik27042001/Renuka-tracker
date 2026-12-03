@@ -15,7 +15,7 @@ export const attendanceSubmission = z.strictObject({
   idempotencyKey: z.uuid(),
 });
 export const checkInSubmission = attendanceSubmission.extend({
-  checkInPlace: checkInPlace.optional(),
+  checkInPlace,
 });
 export const checkoutSubmission = attendanceSubmission.extend({
   attendanceId: z
@@ -24,6 +24,7 @@ export const checkoutSubmission = attendanceSubmission.extend({
     .optional(),
 });
 export type AttendanceLocation = z.infer<typeof attendanceLocation>;
+export type CheckInSubmission = z.infer<typeof checkInSubmission>;
 export type AttendanceSubmission = z.infer<typeof checkoutSubmission> & {
   checkInPlace?: CheckInPlace;
 };

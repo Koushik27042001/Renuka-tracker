@@ -99,7 +99,7 @@ it('atomically creates one active session and safely replays the same key', asyn
   const results = await Promise.all([
     call('post', '/check-in', 'EMP0001').send(input),
     call('post', '/check-in', 'EMP0001').send(input),
-    call('post', '/check-in', 'EMP0001').send(payload()),
+    call('post', '/check-in', 'EMP0001').send({ ...payload(), checkInPlace: 'Site' }),
   ]);
   expect(results.map((reply) => reply.status).sort()).toEqual([200, 201, 409]);
   shiftId = results.find((reply) => reply.status === 201)?.body.data.attendance.id;
@@ -133,10 +133,23 @@ it('atomically creates one active session and safely replays the same key', asyn
 });
 
 it('validates fresh GPS accuracy, range, identity, and employee account access', async () => {
+  await call('post', '/check-in', 'EMP0002')
+    .send(payload())
+    .expect(400)
+    .expect(({ body }) =>
+      expect(body.errors).toContainEqual({
+        field: 'checkInPlace',
+        message: 'Invalid value',
+      }),
+    );
   for (const patch of [{ latitude: 91 }, { accuracy: 101 }]) {
     const requestBody = payload();
     await call('post', '/check-in', 'EMP0002')
-      .send({ ...requestBody, location: { ...requestBody.location, ...patch } })
+      .send({
+        ...requestBody,
+        checkInPlace: 'Site',
+        location: { ...requestBody.location, ...patch },
+      })
       .expect(400);
   }
   await call('post', '/check-in', 'EMP0002')
@@ -146,22 +159,29 @@ it('validates fresh GPS accuracy, range, identity, and employee account access',
       expect(body.errors).toContainEqual({ field: 'location.capturedAt', message: 'Expired' });
     });
   await call('post', '/check-in', 'EMP0002')
-    .send({ ...payload(), employeeId: ids.EMP0001 })
+    .send({ ...payload(), checkInPlace: 'Site', employeeId: ids.EMP0001 })
     .expect(400);
   await models.users.updateOne(
     { _id: ids.EMP0004 },
     { $set: { status: 'INACTIVE' }, $inc: { sessionVersion: 1 } },
   );
-  await call('post', '/check-in', 'EMP0004').send(payload()).expect(401);
-  await call('post', '/check-in', 'MANAGER').send(payload()).expect(403);
+  await call('post', '/check-in', 'EMP0004')
+    .send({ ...payload(), checkInPlace: 'Site' })
+    .expect(401);
+  await call('post', '/check-in', 'MANAGER')
+    .send({ ...payload(), checkInPlace: 'Site' })
+    .expect(403);
 });
 
 it('checks out once, reconciles retries and keeps history and locations private', async () => {
   await call('post', '/check-out', 'EMP0002').send(payload()).expect(409);
-  const checkout = { ...payload(), attendanceId: shiftId };
+  const checkout = payload();
+  checkout.location.latitude = 22.58;
+  checkout.location.longitude = 88.37;
+  const checkoutWithShift = { ...checkout, attendanceId: shiftId };
   const [first, second] = await Promise.all([
-    call('post', '/check-out', 'EMP0001').send(checkout),
-    call('post', '/check-out', 'EMP0001').send(checkout),
+    call('post', '/check-out', 'EMP0001').send(checkoutWithShift),
+    call('post', '/check-out', 'EMP0001').send(checkoutWithShift),
   ]);
   expect([first.status, second.status]).toEqual([200, 200]);
   expect(first.body.data.attendance).toMatchObject({
@@ -183,7 +203,11 @@ it('checks out once, reconciles retries and keeps history and locations private'
     .expect(({ body }) =>
       expect(body.data.attendance).toMatchObject({
         checkInLocation: { latitude: 22.57, address: '12 Market Street' },
-        checkOutLocation: { longitude: 88.36, address: '12 Market Street' },
+        checkOutLocation: {
+          latitude: 22.58,
+          longitude: 88.37,
+          address: '12 Market Street',
+        },
       }),
     );
   await call('get', '/' + shiftId, 'MANAGER')
@@ -199,7 +223,7 @@ it('supports overnight shifts and replays a saved request after its GPS fix has 
   let now = new Date('2026-11-23T17:45:00Z');
   const service = attendanceService(models, config, () => now);
   const context = { requestId: 'overnight-test' };
-  const first = payload(now);
+  const first = { ...payload(now), checkInPlace: 'Site' as const };
   const { attendance } = await service.checkIn(actor, first, context);
   expect(attendance.attendanceDate).toBe('2026-11-23');
   now = new Date('2026-11-23T23:15:00Z');
@@ -220,9 +244,11 @@ it('supports overnight shifts and replays a saved request after its GPS fix has 
 
 it('counts incomplete shifts, keeps scope consistent and exports safe CSV', async () => {
   const before = new Date(Date.now() - 25 * 3600_000);
-  await attendanceService(models, config, () => before).checkIn(ids.EMP0003, payload(before), {
-    requestId: 'old-shift-test',
-  });
+  await attendanceService(models, config, () => before).checkIn(
+    ids.EMP0003,
+    { ...payload(before), checkInPlace: 'Site' },
+    { requestId: 'old-shift-test' },
+  );
   await call('get', '/?status=INCOMPLETE&department=Operations', 'MANAGER')
     .expect(200)
     .expect(({ body }) => {
@@ -280,7 +306,11 @@ it('expires checkout at exactly 20 hours and permits a new check-in', async () =
   let now = new Date('2026-11-25T10:00:00Z');
   const service = attendanceService(models, config, () => now);
   const context = { requestId: 'shift-expiry-test' };
-  const { attendance } = await service.checkIn(actor, payload(now), context);
+  const { attendance } = await service.checkIn(
+    actor,
+    { ...payload(now), checkInPlace: 'Site' },
+    context,
+  );
 
   now = new Date('2026-11-26T06:00:00Z');
   const current = await service.current(actor);
@@ -290,7 +320,7 @@ it('expires checkout at exactly 20 hours and permits a new check-in', async () =
     service.checkOut(actor, { ...payload(now), attendanceId: attendance.id }, context),
   ).rejects.toMatchObject({ status: 409 });
 
-  const next = await service.checkIn(actor, payload(now), context);
+  const next = await service.checkIn(actor, { ...payload(now), checkInPlace: 'Office' }, context);
   expect(next.attendance.status).toBe('CHECKED_IN');
   expect(next.attendance.id).not.toBe(attendance.id);
   expect((await service.ownDetail(actor, attendance.id)).status).toBe('INCOMPLETE');

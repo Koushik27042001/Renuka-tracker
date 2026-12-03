@@ -22,6 +22,7 @@ import { EvidenceMap } from './EvidenceMap';
 import { FieldFiltersBar, Pages } from './FieldVisitsPage';
 import { LoadError } from './EmployeesPage';
 import { employeeApi } from './api';
+import { attendanceApi } from './attendance.api';
 
 const palette = ['#176b63', '#9e3a50', '#a25d17'];
 function Chart({
@@ -119,6 +120,24 @@ export function AnalyticsDashboard({ showBirthdays = false }: { showBirthdays?: 
   const activity = useQuery({
     queryKey: ['visits', 'recent-activity', filters],
     queryFn: ({ signal }) => fieldApi.list({ ...filters, page: 1, limit: 5 }, signal),
+    enabled,
+  });
+  const recentAttendance = useQuery({
+    queryKey: ['attendance', 'recent', filters],
+    queryFn: ({ signal }) =>
+      attendanceApi.list(
+        {
+          from: filters.from,
+          to: filters.to,
+          department: filters.department,
+          employeeId: filters.employeeId,
+          page: 1,
+          limit: 5,
+          sortBy: 'checkInTime',
+          sortOrder: 'desc',
+        },
+        signal,
+      ),
     enabled,
   });
   const kpi = overview.data;
@@ -418,22 +437,55 @@ export function AnalyticsDashboard({ showBirthdays = false }: { showBirthdays?: 
         </>
       )}
       {enabled && (
-        <section className="panel profile-panel">
-          <h2>Recent field visits</h2>
-          {activity.isPending && <p role="status">Loading visits…</p>}
-          {activity.isError && (
-            <button className="secondary" onClick={() => void activity.refetch()}>
-              Retry recent visits
-            </button>
-          )}
-          {activity.data?.visits.length === 0 && <p>No visits match these filters.</p>}
-          {activity.data?.visits.map((visit) => (
-            <p key={visit.id}>
-              <Link to={'/visits/' + visit.id}>{visit.clientName}</Link> · {visit.visitDate} ·{' '}
-              {visit.status.replaceAll('_', ' ').toLowerCase()}
-            </p>
-          ))}
-        </section>
+        <>
+          <section className="panel profile-panel">
+            <h2>Recent attendance records</h2>
+            {recentAttendance.isPending && <p role="status">Loading attendance…</p>}
+            {recentAttendance.error && (
+              <LoadError
+                error={recentAttendance.error}
+                retry={() => void recentAttendance.refetch()}
+              />
+            )}
+            {recentAttendance.data?.records.length === 0 && (
+              <p>No attendance records match these filters.</p>
+            )}
+            {recentAttendance.data?.records.map((record) => (
+              <p key={record.id}>
+                <Link to={'/attendance/' + record.id}>
+                  {record.employee?.employeeCode} · {record.employee?.fullName}
+                </Link>
+                {' · ' + record.attendanceDate + ' · Check-in '}
+                {new Intl.DateTimeFormat(undefined, {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                  timeZone: record.timezone,
+                }).format(new Date(record.checkInTime))}
+                {' · ' + (record.checkInPlace ?? 'Place not recorded') + ' · '}
+                {record.status.replaceAll('_', ' ').toLowerCase()}
+              </p>
+            ))}
+            <Link className="back-link" to={reportLink('/attendance')}>
+              View all attendance records
+            </Link>
+          </section>
+          <section className="panel profile-panel">
+            <h2>Recent field visits</h2>
+            {activity.isPending && <p role="status">Loading visits…</p>}
+            {activity.isError && (
+              <button className="secondary" onClick={() => void activity.refetch()}>
+                Retry recent visits
+              </button>
+            )}
+            {activity.data?.visits.length === 0 && <p>No visits match these filters.</p>}
+            {activity.data?.visits.map((visit) => (
+              <p key={visit.id}>
+                <Link to={'/visits/' + visit.id}>{visit.clientName}</Link> · {visit.visitDate} ·{' '}
+                {visit.status.replaceAll('_', ' ').toLowerCase()}
+              </p>
+            ))}
+          </section>
+        </>
       )}
     </>
   );

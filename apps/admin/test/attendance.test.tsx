@@ -94,13 +94,23 @@ it('renders GPS details only on the detail route and includes the captured map p
       accuracy: 15,
       capturedAt: shift.checkInTime,
     },
+    checkOutTime: '2026-11-24T11:30:00Z',
+    checkOutLocation: {
+      latitude: 22.58,
+      longitude: 88.37,
+      accuracy: 12,
+      capturedAt: '2026-11-24T11:29:30Z',
+      address: '12 Market Street',
+      addressPrecision: 'area',
+    },
   });
   mount('/attendance/' + shift.id);
   expect(await screen.findByText(/22.570000, 88.360000/)).toBeTruthy();
   expect(screen.getByText('Check-in place Office')).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Open in Maps' }).getAttribute('href')).toContain(
-    '22.57%2C88.36',
-  );
+  expect(screen.getAllByText(/GPS captured at/)).toHaveLength(2);
+  const mapLinks = screen.getAllByRole('link', { name: 'Open in Maps' });
+  expect(mapLinks[0].getAttribute('href')).toContain('22.57%2C88.36');
+  expect(mapLinks[1].getAttribute('href')).toContain('22.58%2C88.37');
 });
 
 it('shows a forbidden response without displaying attendance rows', async () => {

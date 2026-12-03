@@ -132,7 +132,15 @@ export function HolidayCalendar() {
                 onClick={() => setDate(key)}
                 disabled={pending}
               >
-                {day}
+                <span className="holiday-date">
+                  {day}
+                  {holiday && (
+                    <span className="holiday-star" aria-hidden="true">
+                      ★
+                    </span>
+                  )}
+                </span>
+                {holiday && <span className="holiday-name">{holiday.name}</span>}
               </button>
             );
           })}

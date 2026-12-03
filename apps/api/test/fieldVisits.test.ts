@@ -301,7 +301,7 @@ it('allows an opt-in local geocoder in development and requires HTTPS in product
 it('reserves an owned draft during attendance and rejects invalid or missing evidence', async () => {
   await call('post', '/visits').send(newVisit()).expect(409);
   await call('post', '/attendance/check-in')
-    .send({ location: position(), idempotencyKey: randomUUID() })
+    .send({ location: position(), idempotencyKey: randomUUID(), checkInPlace: 'Site' })
     .expect(201);
   const incomplete = { ...newVisit(), contactName: '', contactPhone: '' };
   await call('post', '/visits').send(incomplete).expect(422);

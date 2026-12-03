@@ -123,7 +123,9 @@ it('adds a holiday and displays it in the selected month', async () => {
   fireEvent.change(screen.getByLabelText('Holiday name'), { target: { value: holiday.name } });
   fireEvent.click(screen.getByRole('button', { name: 'Add holiday' }));
   await waitFor(() => expect(save.mock.calls[0]?.[0]).toEqual(holiday));
-  expect(await screen.findByRole('button', { name: '2026-12-25, Christmas' })).toBeTruthy();
+  const dateCell = await screen.findByRole('button', { name: '2026-12-25, Christmas' });
+  expect(within(dateCell).getByText('★')).toBeTruthy();
+  expect(within(dateCell).getByText('Christmas')).toBeTruthy();
 });
 
 it('searches, filters, paginates, and exports the current filters', async () => {

@@ -30,7 +30,7 @@ Android location capture starts with a 15-second balanced request and retries wi
 
 ## API
 
-Use Bearer authorization and request JSON for attendance submissions. The submission shape includes the `idempotencyKey` UUID and `location` with latitude, longitude, accuracy in metres and UTC ISO capturedAt. Checkout accepts optional `attendanceId`. See [OpenAPI](../apps/api/openapi.json) for request parameters and responses.
+Use Bearer authorization and request JSON for attendance submissions. Check-in requires a `checkInPlace` selection (`Site` or `Office`), an `idempotencyKey` UUID, and `location` with latitude, longitude, accuracy in metres and UTC ISO `capturedAt`. Checkout accepts optional `attendanceId`. Older records without a saved selection remain visible as “Not recorded.” GPS capture time is distinct from the server-confirmed check-in or checkout time. See [OpenAPI](../apps/api/openapi.json) for request parameters and responses.
 
 | Method and path | Purpose |
 | --- | --- |

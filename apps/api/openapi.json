@@ -2145,7 +2145,7 @@
                     "format": "uuid"
                   }
                 },
-                "required": ["location", "idempotencyKey"],
+                "required": ["location", "checkInPlace", "idempotencyKey"],
                 "additionalProperties": false
               }
             }

@@ -327,17 +327,20 @@ function Location({
   title,
   location,
   timestamp,
+  timezone,
 }: {
   title: string;
   location?: RecordedAttendanceLocation;
   timestamp: string;
+  timezone: string;
 }) {
   return (
     <section className="panel profile-panel">
       <h2>{title}</h2>
-      <p>{timestamp}</p>
+      <p>Attendance time {timestamp}</p>
       {location ? (
         <>
+          <p>GPS captured at {time(location.capturedAt, timezone, true)}</p>
           <p>
             {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)} · ±
             {Math.round(location.accuracy)} m
@@ -410,11 +413,13 @@ export function AttendanceDetails() {
               title="Check-in"
               location={record.checkInLocation}
               timestamp={time(record.checkInTime, record.timezone, true)}
+              timezone={record.timezone}
             />
             <Location
               title="Checkout"
               location={record.checkOutLocation}
               timestamp={time(record.checkOutTime, record.timezone, true)}
+              timezone={record.timezone}
             />
           </div>
         </>

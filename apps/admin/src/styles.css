@@ -744,11 +744,32 @@ td:first-child {
   text-align: center;
 }
 button.holiday-day {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 3px;
   min-width: 0;
-  padding: 6px 0;
+  min-height: 44px;
+  padding: 6px 3px;
   border: 1px solid #cbd9d4;
   background: #fff;
   color: #153e35;
+}
+.holiday-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.holiday-star {
+  color: #845500;
+}
+.holiday-name {
+  max-width: 100%;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 button.holiday-day.has-holiday {
   background: #dbeee6;
