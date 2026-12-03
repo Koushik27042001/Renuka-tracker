@@ -158,9 +158,13 @@ export const analyticsApi = {
     data<{ markers: Marker[]; total: number; page: number; limit: number }>(
       await authorized('/analytics/locations' + query(f), { signal }),
     ),
-  export: (f: FieldFilters, report: 'summary' | 'employees') =>
+  export: (f: FieldFilters, report: 'summary' | 'employees' | 'attendance') =>
     csv(
       '/analytics/export' + query({ ...f, report }),
-      report === 'employees' ? 'employee-activity.csv' : 'analytics-summary.csv',
+      report === 'attendance'
+        ? 'attendance-report.csv'
+        : report === 'employees'
+          ? 'employee-activity.csv'
+          : 'analytics-summary.csv',
     ),
 };

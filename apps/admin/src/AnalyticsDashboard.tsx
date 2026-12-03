@@ -215,7 +215,7 @@ export function AnalyticsDashboard({ showBirthdays = false }: { showBirthdays?: 
           disabled={!enabled || exportReport.isPending}
           onClick={() => exportReport.mutate('employees')}
         >
-          Employee activity CSV
+          Employee attendance and visit CSV
         </button>
       </div>
       <section className="panel directory analytics-filters">

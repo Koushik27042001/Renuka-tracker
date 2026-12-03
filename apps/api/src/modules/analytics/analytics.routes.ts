@@ -17,6 +17,22 @@ export function analyticsRoutes(
   authenticated: RequestHandler,
 ) {
   const router = Router();
+  const activityHeaders = [
+    'Attendance Date',
+    'Employee Code',
+    'Employee Name',
+    'Department',
+    'Check-in Time',
+    'Check-in Location',
+    'Checkout Time',
+    'Checkout Location',
+    'Status',
+    'Site visit information 1',
+    'Site visit information 2',
+    'Site visit information 3',
+    'Site visit information 4',
+    'Site visit information 5',
+  ];
   router.use(authenticated, authorize('ADMIN', 'SUPER_ADMIN'));
   router.get(
     '/overview',
@@ -64,31 +80,22 @@ export function analyticsRoutes(
     validateRequest({ query: analyticsExport }, async ({ query }, req, res) => {
       const actor = visitActor(req);
       const rows: unknown[][] =
-        query.report === 'employees'
+        query.report === 'employees' || query.report === 'attendance'
           ? [
-              [
-                'Business date',
-                'Business timezone',
-                'Employee code',
-                'Employee',
-                'Department',
-                'Check-ins (UTC)',
-                'Checkouts (UTC)',
-                'Working minutes',
-                'Visit count',
-                'Field visits (ID / client / address / status / submitted UTC)',
-              ],
+              activityHeaders,
               ...(await service.employeeDayRows(actor, query)).map((row) => [
                 row.date,
-                service.timezone,
                 row.employee.employeeCode,
                 row.employee.fullName,
                 row.employee.department,
-                row.checkIns.join(' | '),
-                row.checkOuts.join(' | '),
-                row.workingMinutes,
-                row.visits.length,
-                row.visits.join(' | '),
+                row.checkIns.map(({ time }) => time).join(' | '),
+                row.checkIns.map(({ location }) => location).join(' | '),
+                row.checkOuts.map(({ time }) => time).join(' | '),
+                row.checkOuts.map(({ location }) => location).join(' | '),
+                [...new Set(row.statuses)].join(' | '),
+                ...Array.from({ length: 5 }, (_, index) =>
+                  index === 4 ? row.visits.slice(index).join(' | ') : (row.visits[index] ?? ''),
+                ),
               ]),
             ]
           : [
@@ -105,13 +112,17 @@ export function analyticsRoutes(
             ];
       await recordAudit(models, auditContext(req), {
         actorId: new Types.ObjectId(actor.id),
-        action: 'ANALYTICS_EXPORTED',
-        entityType: 'VISIT',
+        action: query.report === 'attendance' ? 'ATTENDANCE_EXPORTED' : 'ANALYTICS_EXPORTED',
+        entityType: query.report === 'attendance' ? 'ATTENDANCE' : 'VISIT',
       });
       res
         .type('text/csv')
         .attachment(
-          query.report === 'employees' ? 'employee-activity.csv' : 'analytics-summary.csv',
+          query.report === 'attendance'
+            ? 'attendance-report.csv'
+            : query.report === 'employees'
+              ? 'employee-activity.csv'
+              : 'analytics-summary.csv',
         )
         .send('\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n');
     }),

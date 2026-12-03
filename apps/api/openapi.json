@@ -5005,7 +5005,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Filtered CSV download",
+            "description": "Filtered CSV download. Attendance and employee activity reports use one row per employee and date, with attendance fields and five site visit fields.",
             "content": {
               "text/csv": {
                 "schema": {
@@ -6695,7 +6695,7 @@
     "/api/v1/analytics/export": {
       "get": {
         "tags": ["Analytics"],
-        "summary": "Export scoped summary or employee activity",
+        "summary": "Export scoped summary, employee activity, or daily attendance",
         "security": [
           {
             "bearer": []
@@ -6734,11 +6734,26 @@
             }
           },
           {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "status",
             "in": "query",
             "schema": {
               "type": "string",
               "enum": ["PENDING_REVIEW", "APPROVED", "REJECTED"]
+            }
+          },
+          {
+            "name": "attendanceStatus",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["CHECKED_IN", "CHECKED_OUT", "INCOMPLETE"]
             }
           },
           {
@@ -6771,7 +6786,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["summary", "employees"]
+              "enum": ["summary", "employees", "attendance"]
             }
           }
         ],

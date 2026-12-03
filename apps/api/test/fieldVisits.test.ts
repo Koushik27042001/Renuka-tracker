@@ -71,6 +71,29 @@ const newVisit = (clientName = '=Test outlet') => ({
   visitDate: date(),
   key: randomUUID(),
 });
+function parseCsvRow(line: string) {
+  const cells: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line[index];
+    if (character === '"') {
+      if (quoted && line[index + 1] === '"') {
+        cell += '"';
+        index += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (character === ',' && !quoted) {
+      cells.push(cell);
+      cell = '';
+    } else {
+      cell += character;
+    }
+  }
+  cells.push(cell);
+  return cells;
+}
 const upload = (
   id: string,
   input: ReturnType<typeof metadata> & { originalSha256?: string } = metadata(),
@@ -212,9 +235,9 @@ it('sends the LocationIQ token as a query parameter and reads the mapped address
     GEOCODING_USER_AGENT: 'FieldForce test client',
   };
   expect(() => config(settings)).toThrow('GEOCODING_API_KEY');
-  const lookup = vi.fn().mockResolvedValue(
-    Response.json({ display_name: '12 Example Road, Kolkata, India' }),
-  );
+  const lookup = vi
+    .fn()
+    .mockResolvedValue(Response.json({ display_name: '12 Example Road, Kolkata, India' }));
   vi.stubGlobal('fetch', lookup);
   try {
     const reverse = reverseGeocoder(config({ ...settings, GEOCODING_API_KEY: 'fixture-token' }));
@@ -293,8 +316,9 @@ it('allows an opt-in local geocoder in development and requires HTTPS in product
   expect(config(settings).GEOCODING_ATTRIBUTION).toBe(settings.GEOCODING_ATTRIBUTION);
   expect(() => config({ GEOCODING_REQUIRED: 'true' })).toThrow('GEOCODING_REVERSE_URL');
   expect(() => config({ ...settings, NODE_ENV: 'production' })).toThrow('Geocoding requires HTTPS');
-  expect(() => config({ ...settings, GEOCODING_REVERSE_URL: 'http://geo.example.test/reverse' }))
-    .toThrow('Geocoding requires HTTPS');
+  expect(() =>
+    config({ ...settings, GEOCODING_REVERSE_URL: 'http://geo.example.test/reverse' }),
+  ).toThrow('Geocoding requires HTTPS');
   expect(() => config({ ...settings, GEOCODING_USER_AGENT: '' })).toThrow('GEOCODING_USER_AGENT');
 });
 
@@ -450,15 +474,50 @@ it('aggregates scoped attendance and visits, provides marker pages and restricts
   await call('get', '/analytics/locations?department=Operations', 'OUTSIDE')
     .expect(200)
     .expect(({ body }) => expect(body.data.markers).toEqual([]));
-  await call('get', '/analytics/export?report=employees', 'MANAGER')
-    .expect(200)
-    .expect(({ text }) => {
-      expect(text.trimEnd().split('\r\n')).toHaveLength(2);
-      expect(text).toContain('Check-ins (UTC)');
-      expect(text).toContain('VIS-' + id.toUpperCase());
-      expect(text).toContain('WORKER');
-      expect(text).not.toContain('OTHER');
-    });
+  const headers = [
+    'Attendance Date',
+    'Employee Code',
+    'Employee Name',
+    'Department',
+    'Check-in Time',
+    'Check-in Location',
+    'Checkout Time',
+    'Checkout Location',
+    'Status',
+    'Site visit information 1',
+    'Site visit information 2',
+    'Site visit information 3',
+    'Site visit information 4',
+    'Site visit information 5',
+  ];
+  const workerId = (await models.users.findOne({ employeeCode: 'WORKER' }).orFail())._id;
+  await models.attendance.updateOne(
+    { employeeId: workerId },
+    { $set: { checkInAddress: 'Unverified wrong address' } },
+  );
+  for (const [report, filename] of [
+    ['employees', 'employee-activity.csv'],
+    ['attendance', 'attendance-report.csv'],
+  ] as const) {
+    const result = await call(
+      'get',
+      '/analytics/export?report=' +
+        report +
+        (report === 'attendance' ? '&attendanceStatus=CHECKED_IN' : ''),
+      'MANAGER',
+    )
+      .expect(200)
+      .expect('Content-Disposition', new RegExp(filename));
+    const rows = result.text.trimEnd().split('\r\n');
+    expect(rows).toHaveLength(2);
+    expect(parseCsvRow(rows[0].replace(/^\uFEFF/, ''))).toEqual(headers);
+    const data = parseCsvRow(rows[1]);
+    expect(data).toHaveLength(headers.length);
+    expect(data[1]).toBe('WORKER');
+    expect(data[5]).toBe('Site');
+    expect(data[9]).toContain('VIS-' + id.toUpperCase());
+    expect(result.text).not.toContain('OTHER');
+  }
 });
 
 it('paginates and aggregates more than one thousand isolated fixture visits', async () => {

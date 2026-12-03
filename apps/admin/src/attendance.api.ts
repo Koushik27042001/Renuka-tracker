@@ -37,11 +37,23 @@ export const attendanceApi = {
       await authorized(base + '/' + encodeURIComponent(id), { signal }),
     ).then((reply) => reply.attendance),
   export: async (filters: AttendanceFilters) => {
-    const result = await authorized(base + '/export' + query(filters));
+    const params = new URLSearchParams({ report: 'attendance' });
+    for (const [key, value] of Object.entries({
+      from: filters.from,
+      to: filters.to,
+      department: filters.department,
+      employeeId: filters.employeeId,
+      search: filters.search,
+      attendanceStatus: filters.status,
+    })) {
+      const normalized = value === undefined ? '' : String(value).trim();
+      if (normalized) params.set(key, normalized);
+    }
+    const result = await authorized('/analytics/export?' + params.toString());
     const url = URL.createObjectURL(await result.blob());
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = 'attendance.csv';
+    anchor.download = 'attendance-report.csv';
     document.body.append(anchor);
     anchor.click();
     anchor.remove();

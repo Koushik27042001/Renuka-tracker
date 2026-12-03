@@ -1,5 +1,6 @@
 import { type PipelineStage, type QueryFilter } from 'mongoose';
 import { z } from 'zod';
+import { attendanceStatus } from '@renuka/shared';
 import { AppError } from '../../middleware/errors.js';
 import type { Models } from '../../models/index.js';
 import type { Config } from '../../config.js';
@@ -22,9 +23,12 @@ const filters = {
 export const analyticsQuery = z.strictObject(filters);
 export const analyticsExport = z.strictObject({
   ...filters,
-  report: z.enum(['summary', 'employees']).default('summary'),
+  search: z.string().trim().min(1).max(80).optional(),
+  attendanceStatus: attendanceStatus.optional(),
+  report: z.enum(['summary', 'employees', 'attendance']).default('summary'),
 });
 type Query = z.output<typeof analyticsQuery>;
+type ExportQuery = z.output<typeof analyticsExport>;
 type AttendanceGroup = {
   _id: string;
   sessions: number;
@@ -56,7 +60,7 @@ export function analyticsService(models: Models, config: Config) {
       throw new AppError(400, 'Select an ordered date range of up to 366 days.');
     return { from, to };
   }
-  async function scope(actor: VisitActor, query: Query) {
+  async function scope(actor: VisitActor, query: Query & { search?: string }) {
     const { from, to } = range(query);
     const directory = await scopedEmployees(models, actor, query);
     const employeeId = { $in: directory.map((user) => user._id) };
@@ -133,20 +137,23 @@ export function analyticsService(models: Models, config: Config) {
   return {
     timezone,
     range,
-    async employeeDayRows(actor: VisitActor, query: Query) {
+    async employeeDayRows(actor: VisitActor, query: ExportQuery) {
       const result = await scope(actor, query);
       const dates = { $gte: result.from, $lte: result.to };
       const directory = new Map(
         result.directory.map((employee) => [employee._id.toString(), employee]),
       );
+      const attendanceDays = new Set<string>();
+      const verifiedAddress = (address?: string | null, precision?: string | null) =>
+        address && precision ? (precision === 'area' ? 'Approximate area · ' : '') + address : '';
       const rows = new Map<
         string,
         {
           date: string;
           employee: (typeof result.directory)[number];
-          checkIns: string[];
-          checkOuts: string[];
-          workingMinutes: number;
+          checkIns: { time: string; location: string }[];
+          checkOuts: { time: string; location: string }[];
+          statuses: string[];
           visits: string[];
         }
       >();
@@ -159,7 +166,7 @@ export function analyticsService(models: Models, config: Config) {
             employee: directory.get(employeeId)!,
             checkIns: [],
             checkOuts: [],
-            workingMinutes: 0,
+            statuses: [],
             visits: [],
           };
           rows.set(key, row);
@@ -167,18 +174,39 @@ export function analyticsService(models: Models, config: Config) {
         return row;
       }
 
+      const expired = cutoff();
       const attendance = models.attendance
         .find({
           employeeId: result.employeeId,
-          $or: [{ attendanceDate: dates }, { checkOutDate: dates }],
+          $and: [
+            { $or: [{ attendanceDate: dates }, { checkOutDate: dates }] },
+            ...(query.attendanceStatus === 'INCOMPLETE'
+              ? [
+                  {
+                    $or: [
+                      { status: 'INCOMPLETE' as const },
+                      { status: 'CHECKED_IN' as const, checkInTime: { $lte: expired } },
+                    ],
+                  },
+                ]
+              : query.attendanceStatus === 'CHECKED_IN'
+                ? [
+                    {
+                      status: 'CHECKED_IN' as const,
+                      checkInTime: { $gt: expired },
+                    },
+                  ]
+                : query.attendanceStatus
+                  ? [{ status: query.attendanceStatus }]
+                  : []),
+          ],
         })
         .select(
-          'employeeId attendanceDate checkOutDate checkInTime checkOutTime checkInPlace status workingMinutes',
+          'employeeId attendanceDate checkOutDate checkInTime checkOutTime checkInPlace checkInAddress checkInAddressPrecision checkOutAddress checkOutAddressPrecision status',
         )
         .sort({ checkInTime: 1, _id: 1 })
         .lean()
         .cursor();
-      const expired = cutoff();
       for await (const shift of attendance) {
         const employeeId = shift.employeeId.toString();
         if (shift.attendanceDate >= result.from && shift.attendanceDate <= result.to) {
@@ -186,18 +214,29 @@ export function analyticsService(models: Models, config: Config) {
             shift.status === 'CHECKED_IN' && shift.checkInTime <= expired
               ? 'INCOMPLETE'
               : shift.status;
-          daily(employeeId, shift.attendanceDate).checkIns.push(
-            [shift.checkInTime.toISOString(), shift.checkInPlace, status]
+          const row = daily(employeeId, shift.attendanceDate);
+          attendanceDays.add(shift.attendanceDate + ':' + employeeId);
+          row.checkIns.push({
+            time: shift.checkInTime.toISOString(),
+            location: [
+              shift.checkInPlace,
+              verifiedAddress(shift.checkInAddress, shift.checkInAddressPrecision),
+            ]
               .filter(Boolean)
-              .join(' / '),
-          );
+              .join(' · '),
+          });
+          row.statuses.push(status);
         }
         if (shift.checkOutTime) {
           const date = shift.checkOutDate ?? format.format(shift.checkOutTime);
           if (date >= result.from && date <= result.to) {
             const row = daily(employeeId, date);
-            row.checkOuts.push(shift.checkOutTime.toISOString());
-            row.workingMinutes += shift.workingMinutes ?? 0;
+            attendanceDays.add(date + ':' + employeeId);
+            row.checkOuts.push({
+              time: shift.checkOutTime.toISOString(),
+              location: verifiedAddress(shift.checkOutAddress, shift.checkOutAddressPrecision),
+            });
+            row.statuses.push(shift.status);
           }
         }
       }
@@ -208,6 +247,9 @@ export function analyticsService(models: Models, config: Config) {
         .lean()
         .cursor();
       for await (const visit of visits) {
+        const employeeId = visit.employeeId.toString();
+        if (query.attendanceStatus && !attendanceDays.has(visit.visitDate + ':' + employeeId))
+          continue;
         daily(visit.employeeId.toString(), visit.visitDate).visits.push(
           [
             'VIS-' + visit._id.toString().toUpperCase(),
