@@ -9,7 +9,9 @@ import {
   ClipboardList,
   LayoutDashboard,
   LogOut,
+  Moon,
   Settings,
+  Sun,
   Users,
   ChartNoAxesColumn,
 } from 'lucide-react';
@@ -53,10 +55,33 @@ const nav = [
   { path: '/settings', label: 'Settings', icon: Settings },
 ];
 
+const themeStorageKey = 'renuka-admin-theme';
+
+function getInitialTheme() {
+  try {
+    return localStorage.getItem(themeStorageKey) === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+document.documentElement.dataset.theme = getInitialTheme();
+
 function Layout() {
   const user = useSession();
+  const [darkMode, setDarkMode] = useState(document.documentElement.dataset.theme === 'dark');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  function toggleTheme() {
+    const theme = darkMode ? 'light' : 'dark';
+    document.documentElement.dataset.theme = theme;
+    setDarkMode(!darkMode);
+    try {
+      localStorage.setItem(themeStorageKey, theme);
+    } catch {
+      // The toggle still works when browser storage is unavailable.
+    }
+  }
   async function leave() {
     setBusy(true);
     setError('');
@@ -89,6 +114,16 @@ function Layout() {
         <header className="topbar">
           <span className="workspace-label">Administration</span>
           <div className="topbar-user">
+            <button
+              type="button"
+              className="secondary icon-button"
+              title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label="Dark mode"
+              aria-pressed={darkMode}
+              onClick={toggleTheme}
+            >
+              {darkMode ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+            </button>
             <span className="avatar" aria-hidden="true">{initials(user?.fullName ?? '')}</span>
             <span className="topbar-account">
               <span className="user-name">{user?.fullName}</span>

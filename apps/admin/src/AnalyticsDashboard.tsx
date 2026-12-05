@@ -24,7 +24,8 @@ import { LoadError } from './EmployeesPage';
 import { employeeApi } from './api';
 import { attendanceApi } from './attendance.api';
 
-const palette = ['#176b63', '#9e3a50', '#a25d17'];
+const tooltipStyle = { backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--ink)' };
+const palette = ['var(--chart-teal)', 'var(--chart-rose)', 'var(--chart-amber)'];
 function Chart({
   title,
   available,
@@ -277,10 +278,10 @@ export function AnalyticsDashboard({ showBirthdays = false }: { showBirthdays?: 
             <Chart title="Attendance trend" available={!!work.length}>
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={work} accessibilityLayer>
-                  <CartesianGrid strokeDasharray="3 3" />
+                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
                   <XAxis dataKey="_id" minTickGap={18} />
                   <YAxis allowDecimals={false} />
-                  <Tooltip />
+                  <Tooltip contentStyle={tooltipStyle} />
                   <Legend />
                   <Line
                     type="monotone"
@@ -302,10 +303,10 @@ export function AnalyticsDashboard({ showBirthdays = false }: { showBirthdays?: 
             <Chart title="Field visit trend" available={!!visits.data?.trend.length}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={visits.data?.trend} accessibilityLayer>
-                  <CartesianGrid strokeDasharray="3 3" />
+                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
                   <XAxis dataKey="_id" minTickGap={18} />
                   <YAxis allowDecimals={false} />
-                  <Tooltip />
+                  <Tooltip contentStyle={tooltipStyle} />
                   <Legend />
                   <Bar dataKey="visits" name="Submitted visits" fill={palette[0]} />
                 </BarChart>
@@ -325,7 +326,7 @@ export function AnalyticsDashboard({ showBirthdays = false }: { showBirthdays?: 
                       <Cell key={item.name} fill={palette[i]} />
                     ))}
                   </Pie>
-                  <Tooltip />
+                  <Tooltip contentStyle={tooltipStyle} />
                   <Legend />
                 </PieChart>
               </ResponsiveContainer>
@@ -333,10 +334,10 @@ export function AnalyticsDashboard({ showBirthdays = false }: { showBirthdays?: 
             <Chart title="Attendance by department" available={!!departments.length}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={departments} accessibilityLayer>
-                  <CartesianGrid strokeDasharray="3 3" />
+                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
                   <XAxis dataKey="department" minTickGap={15} />
                   <YAxis allowDecimals={false} />
-                  <Tooltip />
+                  <Tooltip contentStyle={tooltipStyle} />
                   <Legend />
                   <Bar dataKey="completed" name="Completed" fill={palette[1]} />
                   <Bar dataKey="incomplete" name="Incomplete" fill={palette[2]} />
@@ -346,10 +347,10 @@ export function AnalyticsDashboard({ showBirthdays = false }: { showBirthdays?: 
             <Chart title="Recorded working hours" available={work.some((row) => row.completed > 0)}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={work} accessibilityLayer>
-                  <CartesianGrid strokeDasharray="3 3" />
+                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
                   <XAxis dataKey="_id" minTickGap={18} />
                   <YAxis />
-                  <Tooltip />
+                  <Tooltip contentStyle={tooltipStyle} />
                   <Legend />
                   <Bar dataKey="hours" name="Working hours" fill={palette[0]} />
                 </BarChart>
@@ -358,10 +359,10 @@ export function AnalyticsDashboard({ showBirthdays = false }: { showBirthdays?: 
             <Chart title="Visits by department" available={!!visits.data?.byDepartment.length}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={visits.data?.byDepartment} accessibilityLayer>
-                  <CartesianGrid strokeDasharray="3 3" />
+                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
                   <XAxis dataKey="department" minTickGap={15} />
                   <YAxis allowDecimals={false} />
-                  <Tooltip />
+                  <Tooltip contentStyle={tooltipStyle} />
                   <Legend />
                   <Bar dataKey="visits" name="Submitted visits" fill={palette[1]} />
                 </BarChart>
